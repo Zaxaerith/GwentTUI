@@ -1,0 +1,1030 @@
+{
+  "schema_version": 1,
+  "lessons": [
+    {
+      "id": "t01_basics_and_weather",
+      "order": 1,
+      "title_key": "tutorial.t01_basics_and_weather.title",
+      "summary_key": "tutorial.t01_basics_and_weather.summary",
+      "drills": [
+        {
+          "id": "t01_d01_deploy_and_rows",
+          "prompt_key": "tutorial.t01_d01_deploy_and_rows.prompt",
+          "hint_key": "tutorial.t01_d01_deploy_and_rows.hint",
+          "goal": "WinRound",
+          "setup": {
+            "round": 3,
+            "p1_gems": 1,
+            "p2_gems": 1,
+            "p1_faction": "NorthernRealms",
+            "p2_faction": "Nilfgaard",
+            "p1_leader": "foltest_king_of_temeria",
+            "p2_leader": "emhyr_his_imperial_majesty",
+            "p1_leader_used": true,
+            "p2_leader_used": true,
+            "p1_passed": false,
+            "p2_passed": true,
+            "weather": [],
+            "p1_hand": [
+              "siegfried_of_denesle"
+            ],
+            "p2_hand": [],
+            "p1_board": {
+              "Close": [
+                "ves"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p2_board": {
+              "Close": [
+                "cahir_mawr_dyffryn_aep_ceallach"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p1_row_slots": {},
+            "p2_row_slots": {},
+            "p1_graveyard": [],
+            "p2_graveyard": [],
+            "p1_deck": [],
+            "p2_deck": []
+          },
+          "steps": [
+            {
+              "prompt_key": "tutorial.t01_d01_deploy_and_rows.step1",
+              "hint_key": "tutorial.t01_d01_deploy_and_rows.hint",
+              "expected_actions": [
+                "play:0:row:m"
+              ],
+              "scripted_followups": []
+            }
+          ]
+        },
+        {
+          "id": "t01_d02_clear_frost",
+          "prompt_key": "tutorial.t01_d02_clear_frost.prompt",
+          "hint_key": "tutorial.t01_d02_clear_frost.hint",
+          "goal": "WinRound",
+          "setup": {
+            "round": 3,
+            "p1_gems": 1,
+            "p2_gems": 1,
+            "p1_faction": "NorthernRealms",
+            "p2_faction": "Nilfgaard",
+            "p1_leader": "foltest_lord_commander_of_the_north",
+            "p2_leader": "emhyr_his_imperial_majesty",
+            "p1_leader_used": true,
+            "p2_leader_used": true,
+            "p1_passed": false,
+            "p2_passed": true,
+            "weather": [
+              "Frost"
+            ],
+            "p1_hand": [
+              "clear_weather"
+            ],
+            "p2_hand": [],
+            "p1_board": {
+              "Close": [
+                "ves",
+                "siegfried_of_denesle"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p2_board": {
+              "Close": [],
+              "Ranged": [
+                "assire_var_anahid"
+              ],
+              "Siege": []
+            },
+            "p1_row_slots": {},
+            "p2_row_slots": {},
+            "p1_graveyard": [],
+            "p2_graveyard": [],
+            "p1_deck": [],
+            "p2_deck": []
+          },
+          "steps": [
+            {
+              "prompt_key": "tutorial.t01_d02_clear_frost.step1",
+              "hint_key": "tutorial.t01_d02_clear_frost.hint",
+              "expected_actions": [
+                "play:0"
+              ],
+              "scripted_followups": []
+            }
+          ]
+        },
+        {
+          "id": "t01_d03_hero_immunity",
+          "prompt_key": "tutorial.t01_d03_hero_immunity.prompt",
+          "hint_key": "tutorial.t01_d03_hero_immunity.hint",
+          "goal": "WinRound",
+          "setup": {
+            "round": 3,
+            "p1_gems": 1,
+            "p2_gems": 1,
+            "p1_faction": "NorthernRealms",
+            "p2_faction": "Monsters",
+            "p1_leader": "foltest_king_of_temeria",
+            "p2_leader": "eredin_king_of_the_wild_hunt",
+            "p1_leader_used": true,
+            "p2_leader_used": true,
+            "p1_passed": false,
+            "p2_passed": true,
+            "weather": [
+              "Frost"
+            ],
+            "p1_hand": [
+              "vernon_roche"
+            ],
+            "p2_hand": [],
+            "p1_board": {
+              "Close": [
+                "ves"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p2_board": {
+              "Close": [
+                "fiend",
+                "werewolf"
+              ],
+              "Ranged": [
+                "grave_hag"
+              ],
+              "Siege": []
+            },
+            "p1_row_slots": {},
+            "p2_row_slots": {},
+            "p1_graveyard": [],
+            "p2_graveyard": [],
+            "p1_deck": [],
+            "p2_deck": []
+          },
+          "steps": [
+            {
+              "prompt_key": "tutorial.t01_d03_hero_immunity.step1",
+              "hint_key": "tutorial.t01_d03_hero_immunity.hint",
+              "expected_actions": [
+                "play:0:row:m"
+              ],
+              "scripted_followups": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "t02_strength_pipeline",
+      "order": 2,
+      "title_key": "tutorial.t02_strength_pipeline.title",
+      "summary_key": "tutorial.t02_strength_pipeline.summary",
+      "drills": [
+        {
+          "id": "t02_d01_tight_bond",
+          "prompt_key": "tutorial.t02_d01_tight_bond.prompt",
+          "hint_key": "tutorial.t02_d01_tight_bond.hint",
+          "goal": "WinRound",
+          "setup": {
+            "round": 3,
+            "p1_gems": 1,
+            "p2_gems": 1,
+            "p1_faction": "NorthernRealms",
+            "p2_faction": "Nilfgaard",
+            "p1_leader": "foltest_king_of_temeria",
+            "p2_leader": "emhyr_his_imperial_majesty",
+            "p1_leader_used": true,
+            "p2_leader_used": true,
+            "p1_passed": false,
+            "p2_passed": true,
+            "weather": [],
+            "p1_hand": [
+              "blue_stripes_commando"
+            ],
+            "p2_hand": [],
+            "p1_board": {
+              "Close": [
+                "blue_stripes_commando"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p2_board": {
+              "Close": [
+                "cahir_mawr_dyffryn_aep_ceallach",
+                "rainfarn"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p1_row_slots": {},
+            "p2_row_slots": {},
+            "p1_graveyard": [],
+            "p2_graveyard": [],
+            "p1_deck": [],
+            "p2_deck": []
+          },
+          "steps": [
+            {
+              "prompt_key": "tutorial.t02_d01_tight_bond.step1",
+              "hint_key": "tutorial.t02_d01_tight_bond.hint",
+              "expected_actions": [
+                "play:0:row:m"
+              ],
+              "scripted_followups": []
+            }
+          ]
+        },
+        {
+          "id": "t02_d02_morale_and_horn",
+          "prompt_key": "tutorial.t02_d02_morale_and_horn.prompt",
+          "hint_key": "tutorial.t02_d02_morale_and_horn.hint",
+          "goal": "WinRound",
+          "setup": {
+            "round": 3,
+            "p1_gems": 1,
+            "p2_gems": 1,
+            "p1_faction": "NorthernRealms",
+            "p2_faction": "Monsters",
+            "p1_leader": "foltest_the_siegemaster",
+            "p2_leader": "eredin_king_of_the_wild_hunt",
+            "p1_leader_used": true,
+            "p2_leader_used": true,
+            "p1_passed": false,
+            "p2_passed": true,
+            "weather": [],
+            "p1_hand": [
+              "kaedweni_siege_expert",
+              "commanders_horn"
+            ],
+            "p2_hand": [],
+            "p1_board": {
+              "Close": [],
+              "Ranged": [],
+              "Siege": [
+                "ballista",
+                "trebuchet"
+              ]
+            },
+            "p2_board": {
+              "Close": [
+                "draug",
+                "imlerith",
+                "foglet"
+              ],
+              "Ranged": [],
+              "Siege": [
+                "earth_elemental"
+              ]
+            },
+            "p1_row_slots": {},
+            "p2_row_slots": {},
+            "p1_graveyard": [],
+            "p2_graveyard": [],
+            "p1_deck": [],
+            "p2_deck": []
+          },
+          "steps": [
+            {
+              "prompt_key": "tutorial.t02_d02_morale_and_horn.step1",
+              "hint_key": "tutorial.t02_d02_morale_and_horn.hint",
+              "expected_actions": [
+                "play:0:row:s"
+              ],
+              "scripted_followups": []
+            },
+            {
+              "prompt_key": "tutorial.t02_d02_morale_and_horn.step2",
+              "hint_key": "tutorial.t02_d02_morale_and_horn.hint",
+              "expected_actions": [
+                "play:0:row:s"
+              ],
+              "scripted_followups": []
+            }
+          ]
+        },
+        {
+          "id": "t02_d03_dandelion_horn",
+          "prompt_key": "tutorial.t02_d03_dandelion_horn.prompt",
+          "hint_key": "tutorial.t02_d03_dandelion_horn.hint",
+          "goal": "WinRound",
+          "setup": {
+            "round": 3,
+            "p1_gems": 1,
+            "p2_gems": 1,
+            "p1_faction": "NorthernRealms",
+            "p2_faction": "Nilfgaard",
+            "p1_leader": "foltest_king_of_temeria",
+            "p2_leader": "emhyr_emperor_of_nilfgaard",
+            "p1_leader_used": true,
+            "p2_leader_used": true,
+            "p1_passed": false,
+            "p2_passed": true,
+            "weather": [],
+            "p1_hand": [
+              "dandelion"
+            ],
+            "p2_hand": [],
+            "p1_board": {
+              "Close": [
+                "ves",
+                "siegfried_of_denesle"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p2_board": {
+              "Close": [
+                "letho_of_gulet",
+                "cahir_mawr_dyffryn_aep_ceallach",
+                "rainfarn"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p1_row_slots": {},
+            "p2_row_slots": {},
+            "p1_graveyard": [],
+            "p2_graveyard": [],
+            "p1_deck": [],
+            "p2_deck": []
+          },
+          "steps": [
+            {
+              "prompt_key": "tutorial.t02_d03_dandelion_horn.step1",
+              "hint_key": "tutorial.t02_d03_dandelion_horn.hint",
+              "expected_actions": [
+                "play:0:row:m"
+              ],
+              "scripted_followups": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "t03_spies_decoy_medics",
+      "order": 3,
+      "title_key": "tutorial.t03_spies_decoy_medics.title",
+      "summary_key": "tutorial.t03_spies_decoy_medics.summary",
+      "drills": [
+        {
+          "id": "t03_d01_spy_draw",
+          "prompt_key": "tutorial.t03_d01_spy_draw.prompt",
+          "hint_key": "tutorial.t03_d01_spy_draw.hint",
+          "goal": "WinRound",
+          "setup": {
+            "round": 3,
+            "p1_gems": 1,
+            "p2_gems": 1,
+            "p1_faction": "NorthernRealms",
+            "p2_faction": "Monsters",
+            "p1_leader": "foltest_the_siegemaster",
+            "p2_leader": "eredin_king_of_the_wild_hunt",
+            "p1_leader_used": true,
+            "p2_leader_used": true,
+            "p1_passed": false,
+            "p2_passed": true,
+            "weather": [],
+            "p1_hand": [
+              "thaler"
+            ],
+            "p2_hand": [],
+            "p1_board": {
+              "Close": [
+                "vernon_roche"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p2_board": {
+              "Close": [
+                "draug"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p1_row_slots": {},
+            "p2_row_slots": {},
+            "p1_graveyard": [],
+            "p2_graveyard": [],
+            "p1_deck": [
+              "catapult",
+              "catapult"
+            ],
+            "p2_deck": []
+          },
+          "steps": [
+            {
+              "prompt_key": "tutorial.t03_d01_spy_draw.step1",
+              "hint_key": "tutorial.t03_d01_spy_draw.hint",
+              "expected_actions": [
+                "play:0:row:s"
+              ],
+              "scripted_followups": []
+            },
+            {
+              "prompt_key": "tutorial.t03_d01_spy_draw.step2",
+              "hint_key": "tutorial.t03_d01_spy_draw.hint",
+              "expected_actions": [
+                "play:0:row:s",
+                "play:1:row:s"
+              ],
+              "scripted_followups": []
+            },
+            {
+              "prompt_key": "tutorial.t03_d01_spy_draw.step3",
+              "hint_key": "tutorial.t03_d01_spy_draw.hint",
+              "expected_actions": [
+                "play:0:row:s"
+              ],
+              "scripted_followups": []
+            }
+          ]
+        },
+        {
+          "id": "t03_d02_decoy_steal_spy",
+          "prompt_key": "tutorial.t03_d02_decoy_steal_spy.prompt",
+          "hint_key": "tutorial.t03_d02_decoy_steal_spy.hint",
+          "goal": "WinRound",
+          "setup": {
+            "round": 3,
+            "p1_gems": 1,
+            "p2_gems": 1,
+            "p1_faction": "NorthernRealms",
+            "p2_faction": "Nilfgaard",
+            "p1_leader": "foltest_lord_commander_of_the_north",
+            "p2_leader": "emhyr_emperor_of_nilfgaard",
+            "p1_leader_used": true,
+            "p2_leader_used": true,
+            "p1_passed": false,
+            "p2_passed": true,
+            "weather": [],
+            "p1_hand": [
+              "decoy"
+            ],
+            "p2_hand": [],
+            "p1_board": {
+              "Close": [
+                "vattier_de_rideaux"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p2_board": {
+              "Close": [
+                "letho_of_gulet"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p1_row_slots": {},
+            "p2_row_slots": {},
+            "p1_graveyard": [],
+            "p2_graveyard": [],
+            "p1_deck": [
+              "geralt_of_rivia",
+              "ves"
+            ],
+            "p2_deck": []
+          },
+          "steps": [
+            {
+              "prompt_key": "tutorial.t03_d02_decoy_steal_spy.step1",
+              "hint_key": "tutorial.t03_d02_decoy_steal_spy.hint",
+              "expected_actions": [
+                "play:0"
+              ],
+              "scripted_followups": []
+            },
+            {
+              "prompt_key": "tutorial.t03_d02_decoy_steal_spy.step2",
+              "hint_key": "tutorial.t03_d02_decoy_steal_spy.hint",
+              "expected_actions": [
+                "pick:board:me:m:0"
+              ],
+              "scripted_followups": []
+            },
+            {
+              "prompt_key": "tutorial.t03_d02_decoy_steal_spy.step3",
+              "hint_key": "tutorial.t03_d02_decoy_steal_spy.hint",
+              "expected_actions": [
+                "play:0:row:m"
+              ],
+              "scripted_followups": []
+            },
+            {
+              "prompt_key": "tutorial.t03_d02_decoy_steal_spy.step4",
+              "hint_key": "tutorial.t03_d02_decoy_steal_spy.hint",
+              "expected_actions": [
+                "play:0:row:m",
+                "play:1:row:m"
+              ],
+              "scripted_followups": []
+            },
+            {
+              "prompt_key": "tutorial.t03_d02_decoy_steal_spy.step5",
+              "hint_key": "tutorial.t03_d02_decoy_steal_spy.hint",
+              "expected_actions": [
+                "play:0:row:m"
+              ],
+              "scripted_followups": []
+            }
+          ]
+        },
+        {
+          "id": "t03_d03_medic_revive",
+          "prompt_key": "tutorial.t03_d03_medic_revive.prompt",
+          "hint_key": "tutorial.t03_d03_medic_revive.hint",
+          "goal": "WinRound",
+          "setup": {
+            "round": 3,
+            "p1_gems": 1,
+            "p2_gems": 1,
+            "p1_faction": "NorthernRealms",
+            "p2_faction": "Nilfgaard",
+            "p1_leader": "foltest_the_siegemaster",
+            "p2_leader": "emhyr_his_imperial_majesty",
+            "p1_leader_used": true,
+            "p2_leader_used": true,
+            "p1_passed": false,
+            "p2_passed": true,
+            "weather": [],
+            "p1_hand": [
+              "dun_banner_medic"
+            ],
+            "p2_hand": [],
+            "p1_board": {
+              "Close": [],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p2_board": {
+              "Close": [
+                "letho_of_gulet"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p1_row_slots": {},
+            "p2_row_slots": {},
+            "p1_graveyard": [
+              "catapult"
+            ],
+            "p2_graveyard": [],
+            "p1_deck": [],
+            "p2_deck": []
+          },
+          "steps": [
+            {
+              "prompt_key": "tutorial.t03_d03_medic_revive.step1",
+              "hint_key": "tutorial.t03_d03_medic_revive.hint",
+              "expected_actions": [
+                "play:0:row:s"
+              ],
+              "scripted_followups": []
+            },
+            {
+              "prompt_key": "tutorial.t03_d03_medic_revive.step2",
+              "hint_key": "tutorial.t03_d03_medic_revive.hint",
+              "expected_actions": [
+                "pick:grave:0"
+              ],
+              "scripted_followups": []
+            }
+          ]
+        },
+        {
+          "id": "t03_d04_medic_chain",
+          "prompt_key": "tutorial.t03_d04_medic_chain.prompt",
+          "hint_key": "tutorial.t03_d04_medic_chain.hint",
+          "goal": "WinRound",
+          "setup": {
+            "round": 3,
+            "p1_gems": 1,
+            "p2_gems": 1,
+            "p1_faction": "NorthernRealms",
+            "p2_faction": "Nilfgaard",
+            "p1_leader": "foltest_lord_commander_of_the_north",
+            "p2_leader": "emhyr_emperor_of_nilfgaard",
+            "p1_leader_used": true,
+            "p2_leader_used": true,
+            "p1_passed": false,
+            "p2_passed": true,
+            "weather": [],
+            "p1_hand": [
+              "yennefer_of_vengerberg"
+            ],
+            "p2_hand": [],
+            "p1_board": {
+              "Close": [],
+              "Ranged": [],
+              "Siege": [
+                "catapult"
+              ]
+            },
+            "p2_board": {
+              "Close": [
+                "letho_of_gulet",
+                "menno_coehoorn"
+              ],
+              "Ranged": [
+                "tibor_eggebracht"
+              ],
+              "Siege": [
+                "morvran_voorhis"
+              ]
+            },
+            "p1_row_slots": {},
+            "p2_row_slots": {},
+            "p1_graveyard": [
+              "dun_banner_medic",
+              "catapult"
+            ],
+            "p2_graveyard": [],
+            "p1_deck": [],
+            "p2_deck": []
+          },
+          "steps": [
+            {
+              "prompt_key": "tutorial.t03_d04_medic_chain.step1",
+              "hint_key": "tutorial.t03_d04_medic_chain.hint",
+              "expected_actions": [
+                "play:0:row:r"
+              ],
+              "scripted_followups": []
+            },
+            {
+              "prompt_key": "tutorial.t03_d04_medic_chain.step2",
+              "hint_key": "tutorial.t03_d04_medic_chain.hint",
+              "expected_actions": [
+                "pick:grave:0"
+              ],
+              "scripted_followups": []
+            },
+            {
+              "prompt_key": "tutorial.t03_d04_medic_chain.step3",
+              "hint_key": "tutorial.t03_d04_medic_chain.hint",
+              "expected_actions": [
+                "pick:grave:0"
+              ],
+              "scripted_followups": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "t04_scorch_muster_avenger",
+      "order": 4,
+      "title_key": "tutorial.t04_scorch_muster_avenger.title",
+      "summary_key": "tutorial.t04_scorch_muster_avenger.summary",
+      "drills": [
+        {
+          "id": "t04_d01_row_scorch_10",
+          "prompt_key": "tutorial.t04_d01_row_scorch_10.prompt",
+          "hint_key": "tutorial.t04_d01_row_scorch_10.hint",
+          "goal": "WinRound",
+          "setup": {
+            "round": 3,
+            "p1_gems": 1,
+            "p2_gems": 1,
+            "p1_faction": "NorthernRealms",
+            "p2_faction": "Monsters",
+            "p1_leader": "foltest_king_of_temeria",
+            "p2_leader": "eredin_king_of_the_wild_hunt",
+            "p1_leader_used": true,
+            "p2_leader_used": true,
+            "p1_passed": false,
+            "p2_passed": true,
+            "weather": [],
+            "p1_hand": [
+              "villentretenmerth"
+            ],
+            "p2_hand": [],
+            "p1_board": {
+              "Close": [
+                "ves"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p2_board": {
+              "Close": [
+                "draug",
+                "fiend"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p1_row_slots": {},
+            "p2_row_slots": {},
+            "p1_graveyard": [],
+            "p2_graveyard": [],
+            "p1_deck": [],
+            "p2_deck": []
+          },
+          "steps": [
+            {
+              "prompt_key": "tutorial.t04_d01_row_scorch_10.step1",
+              "hint_key": "tutorial.t04_d01_row_scorch_10.hint",
+              "expected_actions": [
+                "play:0:row:m"
+              ],
+              "scripted_followups": []
+            }
+          ]
+        },
+        {
+          "id": "t04_d02_muster_hand_deck",
+          "prompt_key": "tutorial.t04_d02_muster_hand_deck.prompt",
+          "hint_key": "tutorial.t04_d02_muster_hand_deck.hint",
+          "goal": "WinRound",
+          "setup": {
+            "round": 3,
+            "p1_gems": 1,
+            "p2_gems": 1,
+            "p1_faction": "Monsters",
+            "p2_faction": "NorthernRealms",
+            "p1_leader": "eredin_commander_of_the_red_riders",
+            "p2_leader": "foltest_king_of_temeria",
+            "p1_leader_used": true,
+            "p2_leader_used": true,
+            "p1_passed": false,
+            "p2_passed": true,
+            "weather": [],
+            "p1_hand": [
+              "crone_brewess",
+              "crone_weavess"
+            ],
+            "p2_hand": [],
+            "p1_board": {
+              "Close": [],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p2_board": {
+              "Close": [
+                "vernon_roche",
+                "ves"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p1_row_slots": {},
+            "p2_row_slots": {},
+            "p1_graveyard": [],
+            "p2_graveyard": [],
+            "p1_deck": [
+              "crone_whispess"
+            ],
+            "p2_deck": []
+          },
+          "steps": [
+            {
+              "prompt_key": "tutorial.t04_d02_muster_hand_deck.step1",
+              "hint_key": "tutorial.t04_d02_muster_hand_deck.hint",
+              "expected_actions": [
+                "play:0:row:m",
+                "play:1:row:m"
+              ],
+              "scripted_followups": []
+            }
+          ]
+        },
+        {
+          "id": "t04_d03_avenger_cow",
+          "prompt_key": "tutorial.t04_d03_avenger_cow.prompt",
+          "hint_key": "tutorial.t04_d03_avenger_cow.hint",
+          "goal": "WinRound",
+          "setup": {
+            "round": 3,
+            "p1_gems": 1,
+            "p2_gems": 1,
+            "p1_faction": "Monsters",
+            "p2_faction": "NorthernRealms",
+            "p1_leader": "eredin_king_of_the_wild_hunt",
+            "p2_leader": "foltest_king_of_temeria",
+            "p1_leader_used": true,
+            "p2_leader_used": true,
+            "p1_passed": false,
+            "p2_passed": true,
+            "weather": [],
+            "p1_hand": [
+              "scorch"
+            ],
+            "p2_hand": [],
+            "p1_board": {
+              "Close": [],
+              "Ranged": [
+                "cow"
+              ],
+              "Siege": []
+            },
+            "p2_board": {
+              "Close": [
+                "triss_merigold"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p1_row_slots": {},
+            "p2_row_slots": {},
+            "p1_graveyard": [],
+            "p2_graveyard": [],
+            "p1_deck": [],
+            "p2_deck": []
+          },
+          "steps": [
+            {
+              "prompt_key": "tutorial.t04_d03_avenger_cow.step1",
+              "hint_key": "tutorial.t04_d03_avenger_cow.hint",
+              "expected_actions": [
+                "play:0"
+              ],
+              "scripted_followups": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "t05_skellige_factions_pass",
+      "order": 5,
+      "title_key": "tutorial.t05_skellige_factions_pass.title",
+      "summary_key": "tutorial.t05_skellige_factions_pass.summary",
+      "drills": [
+        {
+          "id": "t05_d01_mardroeme_berserker",
+          "prompt_key": "tutorial.t05_d01_mardroeme_berserker.prompt",
+          "hint_key": "tutorial.t05_d01_mardroeme_berserker.hint",
+          "goal": "WinRound",
+          "setup": {
+            "round": 3,
+            "p1_gems": 1,
+            "p2_gems": 1,
+            "p1_faction": "Skellige",
+            "p2_faction": "NorthernRealms",
+            "p1_leader": "crach_an_craite",
+            "p2_leader": "foltest_king_of_temeria",
+            "p1_leader_used": true,
+            "p2_leader_used": true,
+            "p1_passed": false,
+            "p2_passed": true,
+            "weather": [],
+            "p1_hand": [
+              "mardroeme"
+            ],
+            "p2_hand": [],
+            "p1_board": {
+              "Close": [
+                "berserker"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p2_board": {
+              "Close": [
+                "vernon_roche"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p1_row_slots": {},
+            "p2_row_slots": {},
+            "p1_graveyard": [],
+            "p2_graveyard": [],
+            "p1_deck": [],
+            "p2_deck": []
+          },
+          "steps": [
+            {
+              "prompt_key": "tutorial.t05_d01_mardroeme_berserker.step1",
+              "hint_key": "tutorial.t05_d01_mardroeme_berserker.hint",
+              "expected_actions": [
+                "play:0:row:m"
+              ],
+              "scripted_followups": []
+            }
+          ]
+        },
+        {
+          "id": "t05_d02_leader_activation",
+          "prompt_key": "tutorial.t05_d02_leader_activation.prompt",
+          "hint_key": "tutorial.t05_d02_leader_activation.hint",
+          "goal": "WinRound",
+          "setup": {
+            "round": 3,
+            "p1_gems": 1,
+            "p2_gems": 1,
+            "p1_faction": "NorthernRealms",
+            "p2_faction": "Monsters",
+            "p1_leader": "foltest_the_siegemaster",
+            "p2_leader": "eredin_king_of_the_wild_hunt",
+            "p1_leader_used": false,
+            "p2_leader_used": true,
+            "p1_passed": false,
+            "p2_passed": true,
+            "weather": [],
+            "p1_hand": [],
+            "p2_hand": [],
+            "p1_board": {
+              "Close": [],
+              "Ranged": [],
+              "Siege": [
+                "catapult",
+                "ballista"
+              ]
+            },
+            "p2_board": {
+              "Close": [
+                "draug",
+                "imlerith"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p1_row_slots": {},
+            "p2_row_slots": {},
+            "p1_graveyard": [],
+            "p2_graveyard": [],
+            "p1_deck": [],
+            "p2_deck": []
+          },
+          "steps": [
+            {
+              "prompt_key": "tutorial.t05_d02_leader_activation.step1",
+              "hint_key": "tutorial.t05_d02_leader_activation.hint",
+              "expected_actions": [
+                "leader"
+              ],
+              "scripted_followups": []
+            }
+          ]
+        },
+        {
+          "id": "t05_d03_tactical_pass",
+          "prompt_key": "tutorial.t05_d03_tactical_pass.prompt",
+          "hint_key": "tutorial.t05_d03_tactical_pass.hint",
+          "goal": "WinRound",
+          "setup": {
+            "round": 1,
+            "p1_gems": 2,
+            "p2_gems": 2,
+            "p1_faction": "NorthernRealms",
+            "p2_faction": "Monsters",
+            "p1_leader": "foltest_king_of_temeria",
+            "p2_leader": "eredin_king_of_the_wild_hunt",
+            "p1_leader_used": true,
+            "p2_leader_used": true,
+            "p1_passed": false,
+            "p2_passed": true,
+            "weather": [],
+            "p1_hand": [
+              "geralt_of_rivia",
+              "yennefer_of_vengerberg"
+            ],
+            "p2_hand": [],
+            "p1_board": {
+              "Close": [
+                "vernon_roche",
+                "ves"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p2_board": {
+              "Close": [
+                "fiend",
+                "werewolf"
+              ],
+              "Ranged": [],
+              "Siege": []
+            },
+            "p1_row_slots": {},
+            "p2_row_slots": {},
+            "p1_graveyard": [],
+            "p2_graveyard": [],
+            "p1_deck": [],
+            "p2_deck": []
+          },
+          "steps": [
+            {
+              "prompt_key": "tutorial.t05_d03_tactical_pass.step1",
+              "hint_key": "tutorial.t05_d03_tactical_pass.hint",
+              "expected_actions": [
+                "pass"
+              ],
+              "scripted_followups": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

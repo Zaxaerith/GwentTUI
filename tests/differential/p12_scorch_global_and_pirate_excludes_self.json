@@ -1,0 +1,10 @@
+{
+  "id": "P12",
+  "name": "scorch_global_and_pirate_excludes_self",
+  "evidence": ["docs/02 R07", "gwent-legacy/SkelligeRulesTests.cs:318", "gwent-classic/abilities.js:83-87"],
+  "expected": {
+    "special_scorch_destroys_both_tied_max": 2,
+    "pirate_survives_own_scorch": true,
+    "pirate_destroys_other_tied_max": 2
+  }
+}

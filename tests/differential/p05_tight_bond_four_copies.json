@@ -1,0 +1,11 @@
+{
+  "id": "P05",
+  "name": "tight_bond_four_copies",
+  "evidence": ["SPEC_CORE §2.5", "gwent-legacy/StrengthCalculator.cs:81-90"],
+  "expected": {
+    "clear_each": 12,
+    "clear_total": 48,
+    "frost_each": 4,
+    "frost_total": 16
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "id": "P07",
+  "name": "muster_one_way_groups",
+  "evidence": ["SPEC_CORE §4.2", "gwent-legacy/AbilityRulesTests.cs:153-181"],
+  "expected": {
+    "cerys_pulls_shield_maidens": true,
+    "shield_maiden_pulls_cerys": false,
+    "gaunter_pulls_darkness": true,
+    "darkness_pulls_gaunter": false,
+    "behemoth_pulls_arachas": true,
+    "arachas_pulls_behemoth": false,
+    "geralt_and_ciri_pull_roach": true,
+    "roach_pulls_geralt_or_ciri": false
+  }
+}

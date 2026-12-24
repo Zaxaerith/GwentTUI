@@ -1,0 +1,10 @@
+{
+  "id": "P10",
+  "name": "medic_nested_chain",
+  "evidence": ["SPEC_CORE §4.5", "ADR-006"],
+  "expected": {
+    "chain_depths": [1, 2],
+    "agile_prompts_row_choice": true,
+    "revived_spy_lands_on_opponent_and_draws": 2
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "id": "P22",
+  "name": "king_bran_and_skellige_storm",
+  "evidence": ["docs/02 R04", "gwent-legacy/SkelligeRulesTests.cs:225-264"],
+  "expected": {
+    "storm_affects_rows": ["ranged", "siege"],
+    "king_bran_frost_row_with_olaf_morale": [6, 4, 2, 1],
+    "opponent_frost_unit": 1,
+    "white_flame_cancelled_row": [1, 2, 2, 1]
+  }
+}

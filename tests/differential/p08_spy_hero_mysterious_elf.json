@@ -1,0 +1,11 @@
+{
+  "id": "P08",
+  "name": "spy_hero_mysterious_elf",
+  "evidence": ["SPEC_CORE §4.3"],
+  "expected": {
+    "cards_drawn": 2,
+    "strength_under_treacherous": 0,
+    "decoyable_by_opponent": false,
+    "revivable_by_medic": false
+  }
+}

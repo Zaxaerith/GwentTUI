@@ -1,0 +1,10 @@
+{
+  "id": "P17",
+  "name": "monsters_keep_filters_and_delays_avenger",
+  "evidence": ["docs/02 R10", "gwent-legacy/RoundRules.cs:117-137"],
+  "expected": {
+    "never_keeps_hero_or_decoy": true,
+    "can_keep_enemy_spy_or_bdf": true,
+    "kept_cow_delays_avenger": true
+  }
+}

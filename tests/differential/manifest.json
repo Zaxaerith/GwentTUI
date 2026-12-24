@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "probes": [
+    { "id": "P01", "name": "strength_pipeline_full_stack", "file": "p01_strength_pipeline_full_stack.json" },
+    { "id": "P02", "name": "hero_absolute_immunity", "file": "p02_hero_absolute_immunity.json" },
+    { "id": "P03", "name": "zero_strength_under_weather", "file": "p03_zero_strength_under_weather.json" },
+    { "id": "P04", "name": "dandelion_draig_no_self_double", "file": "p04_dandelion_draig_no_self_double.json" },
+    { "id": "P05", "name": "tight_bond_four_copies", "file": "p05_tight_bond_four_copies.json" },
+    { "id": "P06", "name": "muster_pulls_deck_and_hand", "file": "p06_muster_pulls_deck_and_hand.json" },
+    { "id": "P07", "name": "muster_one_way_groups", "file": "p07_muster_one_way_groups.json" },
+    { "id": "P08", "name": "spy_hero_mysterious_elf", "file": "p08_spy_hero_mysterious_elf.json" },
+    { "id": "P09", "name": "decoy_legality_and_no_avenger", "file": "p09_decoy_legality_and_no_avenger.json" },
+    { "id": "P10", "name": "medic_nested_chain", "file": "p10_medic_nested_chain.json" },
+    { "id": "P11", "name": "medic_invader_randomization", "file": "p11_medic_invader_randomization.json" },
+    { "id": "P12", "name": "scorch_global_and_pirate_excludes_self", "file": "p12_scorch_global_and_pirate_excludes_self.json" },
+    { "id": "P13", "name": "row_scorch_threshold_counts_heroes", "file": "p13_row_scorch_threshold_counts_heroes.json" },
+    { "id": "P14", "name": "row_scorch_all_heroes_noop", "file": "p14_row_scorch_all_heroes_noop.json" },
+    { "id": "P15", "name": "berserker_mardroeme_slot_and_token", "file": "p15_berserker_mardroeme_slot_and_token.json" },
+    { "id": "P16", "name": "avenger_scorch_vs_round_end_and_discard", "file": "p16_avenger_scorch_vs_round_end_and_discard.json" },
+    { "id": "P17", "name": "monsters_keep_filters_and_delays_avenger", "file": "p17_monsters_keep_filters_and_delays_avenger.json" },
+    { "id": "P18", "name": "nilfgaard_tie_and_mirror_tie", "file": "p18_nilfgaard_tie_and_mirror_tie.json" },
+    { "id": "P19", "name": "northern_realms_draw_timing", "file": "p19_northern_realms_draw_timing.json" },
+    { "id": "P20", "name": "scoiatael_first_turn_and_mirror", "file": "p20_scoiatael_first_turn_and_mirror.json" },
+    { "id": "P21", "name": "skellige_r3_revive_and_crach", "file": "p21_skellige_r3_revive_and_crach.json" },
+    { "id": "P22", "name": "king_bran_and_skellige_storm", "file": "p22_king_bran_and_skellige_storm.json" },
+    { "id": "P23", "name": "eredin_destroyer_hope_and_white_flame", "file": "p23_eredin_destroyer_hope_and_white_flame.json" },
+    { "id": "P24", "name": "bot_view_zero_leak_invariant", "file": "p24_bot_view_zero_leak_invariant.json" }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "P15",
+  "name": "berserker_mardroeme_slot_and_token",
+  "evidence": ["docs/02 R09", "gwent-legacy/SkelligeRulesTests.cs:83-221"],
+  "expected": {
+    "mardroeme_blocks_horn_and_leader_horn": true,
+    "ermion_does_not_occupy_slot": true,
+    "berserker_enters_graveyard_on_transform": true,
+    "transformed_vildkaarl_strength": 14,
+    "two_transformed_young_vildkaarl_each": 16,
+    "bear_token_vanishes_on_exit": true
+  }
+}

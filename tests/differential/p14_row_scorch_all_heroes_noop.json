@@ -1,0 +1,9 @@
+{
+  "id": "P14",
+  "name": "row_scorch_all_heroes_noop",
+  "evidence": ["SPEC_CORE §3", "gwent-legacy/LeaderRules.cs:30-32"],
+  "expected": {
+    "unit_row_scorch_noop": true,
+    "leader_unavailable_reason": "enemy_row_only_heroes"
+  }
+}

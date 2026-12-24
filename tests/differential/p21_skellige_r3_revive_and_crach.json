@@ -1,0 +1,11 @@
+{
+  "id": "P21",
+  "name": "skellige_r3_revive_and_crach",
+  "evidence": ["docs/02 R10", "gwent-legacy/SkelligeRulesTests.cs:334-375"],
+  "expected": {
+    "r3_revive_max": 2,
+    "excludes_hero_special_spy_token": true,
+    "agile_prompts_row_choice": true,
+    "after_crach_revive_count": 0
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "id": "P02",
+  "name": "hero_absolute_immunity",
+  "evidence": ["SPEC_CORE §2.2", "gwent-legacy/StrengthCalculator.cs:71"],
+  "expected": {
+    "hero_under_weather_morale_horn": 10,
+    "hero_survives_scorch": true,
+    "hero_immune_to_decoy": true,
+    "hero_immune_to_medic": true,
+    "hero_immune_to_relentless": true,
+    "hero_immune_to_monsters_keep": true,
+    "isengrim_boosts_non_hero_by": 1
+  }
+}

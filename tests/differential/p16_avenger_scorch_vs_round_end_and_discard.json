@@ -1,0 +1,14 @@
+{
+  "id": "P16",
+  "name": "avenger_scorch_vs_round_end_and_discard",
+  "evidence": ["docs/02 R08", "gwent-legacy/AbilityRulesTests.cs:203-270"],
+  "expected": {
+    "scorched_cow_spawns_bdf_immediately": true,
+    "bdf_strength_with_close_horn": 16,
+    "bdf_strength_with_close_horn_and_frost": 2,
+    "scorched_kambi_spawns_hemdall_immediately": true,
+    "hemdall_strength": 11,
+    "round_end_frozen_score_unaffected": 0,
+    "round_end_and_discard_spawn_next_round": true
+  }
+}

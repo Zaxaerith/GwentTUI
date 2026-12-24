@@ -1,0 +1,11 @@
+{
+  "id": "P09",
+  "name": "decoy_legality_and_no_avenger",
+  "evidence": ["SPEC_CORE §4.4", "gwent-legacy/AbilityRulesTests.cs:273", "gwent-legacy/SkelligeRulesTests.cs:206"],
+  "expected": {
+    "decoy_legal_on_hero_token_decoy_only": false,
+    "decoy_transfers_enemy_spy_ownership": true,
+    "decoy_cow_triggers_avenger": false,
+    "decoy_kambi_triggers_avenger": false
+  }
+}

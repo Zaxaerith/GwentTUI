@@ -1,0 +1,40 @@
+Witcher 3 Gwent TUI (GWT) is an unofficial, non-commercial fan project. It is
+not affiliated with, endorsed by, or sponsored by CD PROJEKT S.A. / CD PROJEKT
+RED or Andrzej Sapkowski. The Witcher, The Witcher 3: Wild Hunt, Hearts of
+Stone, Blood and Wine, and Gwent are trademarks and properties of their
+respective rights holders.
+
+GWT 1.0.0 includes the terminal game gwt and the standalone engine
+gwt-engine. The catalog contains 185 cards. The 201 original-gwt sprites
+cover 163 non-leader cards, 22 leaders, 5 faction emblems, 10 UI elements,
+and 1 map.
+
+## Original project code and pixel art
+
+Original GWT source code, tools, documentation, and pixel-art assets identified
+as `source: original-gwt` (including all original 16-bit character sprites,
+monster sprites, heraldic emblems, weather/UI sprites, and the Continent map)
+are licensed under GPL-3.0-only. See LICENSE for the complete license terms.
+
+## ADR-014: dual-track asset provenance & optional local overrides
+
+The sprite pipeline maintains strict provenance tracking via
+`assets/MANIFEST.toml`:
+
+- All sprites distributed in the public GWT repository are original works
+  marked `source: original-gwt` under GPL-3.0-only, including original
+  16-bit chibi-heroic character sprites and medieval heraldic/monster pixel art.
+- Zero raw binary image, audio, or extracted game archive files are committed
+  to this repository.
+- Users may optionally load third-party or personal local `.px v3` sprite packs
+  at runtime via `--assets-dir <DIR>` or `assets_override/` (and reload live
+  with `Ctrl+R`). Any externally adapted `.px` asset (`source: adapted-*`) is
+  strictly excluded from GPL-3.0-only claims and may be stripped cleanly with
+  zero compile errors (`--check-dmca-strip` / `--original-art-only`).
+
+## Reference acknowledgments
+
+Rule verification and card-catalog cross-checking were performed in clean-room
+fashion against community documentation and open-source fan references (such as
+`usersina/gwent-legacy`, `asundr/gwent-classic`, and `weixshaw/gwent-web`),
+without copying third-party source code or copyrighted game assets.

@@ -1,0 +1,10 @@
+{
+  "id": "P23",
+  "name": "eredin_destroyer_hope_and_white_flame",
+  "evidence": ["SPEC_CORE §3 L08/L13/L15/L18", "gwent-legacy/AbilityRulesTests.cs:100-122"],
+  "expected": {
+    "destroyer_requires_hand_2_and_deck_1": true,
+    "hope_judges_individual_strength_not_total": true,
+    "white_flame_cancels_daisy_11th_card": 10
+  }
+}

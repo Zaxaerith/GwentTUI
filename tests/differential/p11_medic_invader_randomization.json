@@ -1,0 +1,9 @@
+{
+  "id": "P11",
+  "name": "medic_invader_randomization",
+  "evidence": ["SPEC_CORE §3 L10", "SPEC_CORE §4.5"],
+  "expected": {
+    "invader_auto_revives_both_sides": true,
+    "white_flame_restores_manual_choice": true
+  }
+}

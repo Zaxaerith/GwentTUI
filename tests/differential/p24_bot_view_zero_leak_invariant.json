@@ -1,0 +1,12 @@
+{
+  "id": "P24",
+  "name": "bot_view_zero_leak_invariant",
+  "evidence": ["ADR-008", "docs/02 P24"],
+  "expected": {
+    "zero_forbidden_json_keys": true,
+    "invariant_across_deck_order": true,
+    "invariant_across_hidden_opponent_hand": true,
+    "emperor_reveals_up_to": 3,
+    "masked_gwpos_rejects_full": true
+  }
+}

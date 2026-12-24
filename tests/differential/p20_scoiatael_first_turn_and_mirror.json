@@ -1,0 +1,9 @@
+{
+  "id": "P20",
+  "name": "scoiatael_first_turn_and_mirror",
+  "evidence": ["SPEC_CORE §4.1", "gwent-classic/factions.js:38-58"],
+  "expected": {
+    "single_scoiatael_prompts_first_turn": true,
+    "mirror_scoiatael_skips_prompt": true
+  }
+}

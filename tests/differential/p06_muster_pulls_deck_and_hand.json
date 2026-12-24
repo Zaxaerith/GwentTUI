@@ -1,0 +1,10 @@
+{
+  "id": "P06",
+  "name": "muster_pulls_deck_and_hand",
+  "evidence": ["docs/02 R06", "gwent-legacy/AbilityRulesTests.cs:139", "gwent-classic/abilities.js:129-130"],
+  "expected": {
+    "crones_on_board": 3,
+    "hand_delta": -2,
+    "deck_delta": -1
+  }
+}

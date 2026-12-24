@@ -1,0 +1,11 @@
+{
+  "id": "P18",
+  "name": "nilfgaard_tie_and_mirror_tie",
+  "evidence": ["SPEC_CORE §5.1", "gwent-legacy/RoundRules.cs:26-40"],
+  "expected": {
+    "single_nilfgaard_tie_winner": "p1",
+    "single_nilfgaard_gems": [2, 1],
+    "mirror_nilfgaard_tie_winner": "draw",
+    "mirror_nilfgaard_gems": [1, 1]
+  }
+}

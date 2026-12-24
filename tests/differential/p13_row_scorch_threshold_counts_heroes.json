@@ -1,0 +1,10 @@
+{
+  "id": "P13",
+  "name": "row_scorch_threshold_counts_heroes",
+  "evidence": ["SPEC_CORE §4.6", "gwent-legacy/AbilityRules.cs:33-44"],
+  "expected": {
+    "threshold_with_hero_10_plus_4": 14,
+    "destroys_non_hero_4": true,
+    "below_threshold_9_no_destroy": true
+  }
+}

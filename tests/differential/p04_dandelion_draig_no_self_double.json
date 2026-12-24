@@ -1,0 +1,12 @@
+{
+  "id": "P04",
+  "name": "dandelion_draig_no_self_double",
+  "evidence": ["SPEC_CORE §2.7", "gwent-legacy/StrengthCalculator.cs:104-129"],
+  "expected": {
+    "solo_dandelion": 2,
+    "ally_with_solo_dandelion": 10,
+    "dandelion_with_row_horn": 4,
+    "ally_with_dandelion_and_row_horn": 10,
+    "dual_unit_horns_each": 4
+  }
+}

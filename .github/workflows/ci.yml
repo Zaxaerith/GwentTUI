@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            exe_suffix: ""
+          - os: macos-latest
+            exe_suffix: ""
+          - os: windows-latest
+            exe_suffix: ".exe"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Linux gamepad system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libudev-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Validate data, sprites, and public source
+        run: |
+          python tools/validate_data.py
+          python tools/sprite_qa.py --check
+          python tools/public_source_check.py --check-dmca-strip
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test workspace
+        run: cargo test --workspace --locked
+      - name: Build both release binaries
+        run: |
+          cargo build --release --locked -p gwt-ai --bin gwt-engine
+          cargo build --release --locked -p gwt-tui --bin gwt
+      - name: Smoke test binaries and GWI v1
+        env:
+          GWT_BIN: target/release/gwt${{ matrix.exe_suffix }}
+          GWT_ENGINE_BIN: target/release/gwt-engine${{ matrix.exe_suffix }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          import subprocess
+          import tomllib
+
+          def run(args, **kwargs):
+              result = subprocess.run(args, check=True, text=True, capture_output=True, timeout=30, **kwargs)
+              return result.stdout
+
+          with open("Cargo.toml", "rb") as manifest:
+              version = tomllib.load(manifest)["workspace"]["package"]["version"]
+          game = os.environ["GWT_BIN"]
+          engine = os.environ["GWT_ENGINE_BIN"]
+          assert version in run([game, "--version"])
+          assert "--preview" in run([game, "--help"])
+          assert version in run([engine, "--version"])
+          assert "GWI v1" in run([engine, "--help"])
+
+          handshake = run([engine], input="gwi\nisready\nquit\n")
+          assert "gwiok" in handshake and "readyok" in handshake, handshake
+
+          sample = run(["python", "tools/sample_gwi_bot.py"], input="gwi\nisready\nquit\n")
+          assert "gwiok" in sample and "readyok" in sample, sample
+          PY

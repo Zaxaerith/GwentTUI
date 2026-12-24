@@ -1,0 +1,10 @@
+{
+  "id": "P01",
+  "name": "strength_pipeline_full_stack",
+  "evidence": ["gwent-legacy/StrengthCalculator.cs:61-136", "gwent-classic/gwent.js:1148-1168", "SPEC_CORE §2"],
+  "expected": {
+    "weather_bond3_morale2_horn_unit": 10,
+    "spy5_treacherous_morale1_horn": 22,
+    "spy5_treacherous_frost": 2
+  }
+}

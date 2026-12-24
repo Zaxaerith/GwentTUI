@@ -1,0 +1,11 @@
+{
+  "id": "P19",
+  "name": "northern_realms_draw_timing",
+  "evidence": ["SPEC_CORE §5.2", "SPEC_CORE §5.6"],
+  "expected": {
+    "draw_on_round_win_continuing": 1,
+    "empty_deck_safe_skip": 0,
+    "draw_on_tie": 0,
+    "draw_on_match_ending_win": 0
+  }
+}

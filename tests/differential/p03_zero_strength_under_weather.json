@@ -1,0 +1,9 @@
+{
+  "id": "P03",
+  "name": "zero_strength_under_weather",
+  "evidence": ["SPEC_CORE §2.3", "gwent-legacy/StrengthCalculator.cs:71"],
+  "expected": {
+    "cow_under_fog": 0,
+    "kambi_under_frost": 0
+  }
+}

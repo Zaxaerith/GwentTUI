@@ -1,0 +1,3484 @@
+{
+  "schema_version": 1,
+  "muster_groups": {
+    "arachas": [
+      "arachas"
+    ],
+    "crone": [
+      "crone_brewess",
+      "crone_weavess",
+      "crone_whispess"
+    ],
+    "ghoul": [
+      "ghoul"
+    ],
+    "nekker": [
+      "nekker"
+    ],
+    "vampire": [
+      "vampire_bruxa",
+      "vampire_ekimmara",
+      "vampire_fleder",
+      "vampire_garkain",
+      "vampire_katakan"
+    ],
+    "gaunter_odimm_darkness": [
+      "gaunter_odimm_darkness"
+    ],
+    "roach": [
+      "roach"
+    ],
+    "dwarven_skirmisher": [
+      "dwarven_skirmisher"
+    ],
+    "elven_skirmisher": [
+      "elven_skirmisher"
+    ],
+    "havekar_smuggler": [
+      "havekar_smuggler"
+    ],
+    "clan_drummond_shield_maiden": [
+      "clan_drummond_shield_maiden"
+    ],
+    "light_longship": [
+      "light_longship"
+    ]
+  },
+  "cards": [
+    {
+      "id": 0,
+      "slug": "foltest_king_of_temeria",
+      "faction": "NorthernRealms",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "PlayFogFromDeck"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/foltest_king_of_temeria.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 1,
+      "slug": "foltest_lord_commander_of_the_north",
+      "faction": "NorthernRealms",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "ClearWeather"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/foltest_lord_commander_of_the_north.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 2,
+      "slug": "foltest_the_siegemaster",
+      "faction": "NorthernRealms",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "SiegeHorn"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/foltest_the_siegemaster.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 3,
+      "slug": "foltest_the_steel_forged",
+      "faction": "NorthernRealms",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "ScorchEnemySiege"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/foltest_the_steel_forged.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 4,
+      "slug": "foltest_son_of_medell",
+      "faction": "NorthernRealms",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "ScorchEnemyRanged"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/foltest_son_of_medell.px",
+      "expansion": "HeartsOfStone"
+    },
+    {
+      "id": 5,
+      "slug": "emhyr_his_imperial_majesty",
+      "faction": "Nilfgaard",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "PlayRainFromDeck"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/emhyr_his_imperial_majesty.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 6,
+      "slug": "emhyr_emperor_of_nilfgaard",
+      "faction": "Nilfgaard",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "RevealOpponentHand3"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/emhyr_emperor_of_nilfgaard.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 7,
+      "slug": "emhyr_the_white_flame",
+      "faction": "Nilfgaard",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "CancelOpponentLeader"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/emhyr_the_white_flame.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 8,
+      "slug": "emhyr_the_relentless",
+      "faction": "Nilfgaard",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "TakeOpponentGraveyardUnit"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/emhyr_the_relentless.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 9,
+      "slug": "emhyr_invader_of_the_north",
+      "faction": "Nilfgaard",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "RandomizeAllMedics"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/emhyr_invader_of_the_north.px",
+      "expansion": "HeartsOfStone"
+    },
+    {
+      "id": 10,
+      "slug": "francesca_pureblood_elf",
+      "faction": "ScoiaTael",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "PlayFrostFromDeck"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/francesca_pureblood_elf.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 11,
+      "slug": "francesca_the_beautiful",
+      "faction": "ScoiaTael",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "RangedHorn"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/francesca_the_beautiful.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 12,
+      "slug": "francesca_daisy_of_the_valley",
+      "faction": "ScoiaTael",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "DrawExtraStartingCard"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/francesca_daisy_of_the_valley.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 13,
+      "slug": "francesca_queen_of_dol_blathanna",
+      "faction": "ScoiaTael",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "ScorchEnemyClose"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/francesca_queen_of_dol_blathanna.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 14,
+      "slug": "francesca_hope_of_the_aen_seidhe",
+      "faction": "ScoiaTael",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "RepositionAgileUnits"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/francesca_hope_of_the_aen_seidhe.px",
+      "expansion": "HeartsOfStone"
+    },
+    {
+      "id": 15,
+      "slug": "eredin_commander_of_the_red_riders",
+      "faction": "Monsters",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "CloseHorn"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/eredin_commander_of_the_red_riders.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 16,
+      "slug": "eredin_bringer_of_death",
+      "faction": "Monsters",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "TakeOwnGraveyardUnit"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/eredin_bringer_of_death.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 17,
+      "slug": "eredin_destroyer_of_worlds",
+      "faction": "Monsters",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "DiscardTwoDrawOne"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/eredin_destroyer_of_worlds.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 18,
+      "slug": "eredin_king_of_the_wild_hunt",
+      "faction": "Monsters",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "PlayAnyWeatherFromDeck"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/eredin_king_of_the_wild_hunt.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 19,
+      "slug": "eredin_the_treacherous",
+      "faction": "Monsters",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "DoubleAllSpies"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/eredin_the_treacherous.px",
+      "expansion": "HeartsOfStone"
+    },
+    {
+      "id": 20,
+      "slug": "crach_an_craite",
+      "faction": "Skellige",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "ShuffleBothGraveyards"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/crach_an_craite.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 21,
+      "slug": "king_bran",
+      "faction": "Skellige",
+      "kind": "Leader",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": false,
+      "abilities": [
+        {
+          "Leader": "HalveWeatherPenalty"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "leaders/king_bran.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 22,
+      "slug": "biting_frost",
+      "faction": "Neutral",
+      "kind": "Weather",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "Weather": "Frost"
+        }
+      ],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/022_biting_frost.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 23,
+      "slug": "impenetrable_fog",
+      "faction": "Neutral",
+      "kind": "Weather",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "Weather": "Fog"
+        }
+      ],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/023_impenetrable_fog.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 24,
+      "slug": "torrential_rain",
+      "faction": "Neutral",
+      "kind": "Weather",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "Weather": "Rain"
+        }
+      ],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/024_torrential_rain.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 25,
+      "slug": "skellige_storm",
+      "faction": "Neutral",
+      "kind": "Weather",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "Weather": "SkelligeStorm"
+        }
+      ],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/025_skellige_storm.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 26,
+      "slug": "clear_weather",
+      "faction": "Neutral",
+      "kind": "Weather",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "Weather": "Clear"
+        }
+      ],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/026_clear_weather.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 27,
+      "slug": "commanders_horn",
+      "faction": "Neutral",
+      "kind": "Special",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        "RowHorn"
+      ],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/027_commanders_horn.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 28,
+      "slug": "mardroeme",
+      "faction": "Skellige",
+      "kind": "Special",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        "RowMardroeme"
+      ],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/028_mardroeme.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 29,
+      "slug": "decoy",
+      "faction": "Neutral",
+      "kind": "Special",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        "Decoy"
+      ],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/029_decoy.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 30,
+      "slug": "scorch",
+      "faction": "Neutral",
+      "kind": "Special",
+      "rows": [],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        "ScorchGlobal"
+      ],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/030_scorch.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 31,
+      "slug": "geralt_of_rivia",
+      "faction": "Neutral",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 15,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "roach"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/031_geralt_of_rivia.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 32,
+      "slug": "cirilla_fiona_elen_riannon",
+      "faction": "Neutral",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 15,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "roach"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/032_cirilla_fiona_elen_riannon.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 33,
+      "slug": "yennefer_of_vengerberg",
+      "faction": "Neutral",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 7,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Medic"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/033_yennefer_of_vengerberg.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 34,
+      "slug": "triss_merigold",
+      "faction": "Neutral",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 7,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/034_triss_merigold.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 35,
+      "slug": "mysterious_elf",
+      "faction": "Neutral",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 0,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Spy"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/035_mysterious_elf.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 36,
+      "slug": "villentretenmerth",
+      "faction": "Neutral",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 7,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "ScorchRow": "Close"
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/036_villentretenmerth.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 37,
+      "slug": "vesemir",
+      "faction": "Neutral",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/037_vesemir.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 38,
+      "slug": "olgierd_von_everec",
+      "faction": "Neutral",
+      "kind": "Unit",
+      "rows": [
+        "Close",
+        "Ranged"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "MoraleBoost",
+        "Agile"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/038_olgierd_von_everec.px",
+      "expansion": "HeartsOfStone"
+    },
+    {
+      "id": 39,
+      "slug": "emiel_regis_rohellec_terzieff",
+      "faction": "Neutral",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/039_emiel_regis_rohellec_terzieff.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 40,
+      "slug": "zoltan_chivay",
+      "faction": "Neutral",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/040_zoltan_chivay.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 41,
+      "slug": "gaunter_odimm_darkness",
+      "faction": "Neutral",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "gaunter_odimm_darkness"
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/041_gaunter_odimm_darkness.px",
+      "expansion": "HeartsOfStone"
+    },
+    {
+      "id": 42,
+      "slug": "roach",
+      "faction": "Neutral",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 3,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/042_roach.px",
+      "expansion": "NextGen404"
+    },
+    {
+      "id": 43,
+      "slug": "dandelion",
+      "faction": "Neutral",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "UnitHorn"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/043_dandelion.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 44,
+      "slug": "gaunter_odimm",
+      "faction": "Neutral",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "gaunter_odimm_darkness"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/044_gaunter_odimm.px",
+      "expansion": "HeartsOfStone"
+    },
+    {
+      "id": 45,
+      "slug": "cow",
+      "faction": "Neutral",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "Avenger": 181
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/045_cow.px",
+      "expansion": "HeartsOfStone"
+    },
+    {
+      "id": 46,
+      "slug": "vernon_roche",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 10,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/046_vernon_roche.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 47,
+      "slug": "john_natalis",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 10,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/047_john_natalis.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 48,
+      "slug": "esterad_thyssen",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 10,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/048_esterad_thyssen.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 49,
+      "slug": "philippa_eilhart",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 10,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/049_philippa_eilhart.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 50,
+      "slug": "catapult",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 8,
+      "is_hero": false,
+      "max_copies": 2,
+      "deckable": true,
+      "abilities": [
+        {
+          "TightBond": "catapult"
+        }
+      ],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/050_catapult.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 51,
+      "slug": "dethmold",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/051_dethmold.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 52,
+      "slug": "ballista",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 2,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/052_ballista.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 53,
+      "slug": "trebuchet",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 2,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/053_trebuchet.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 54,
+      "slug": "siege_tower",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/054_siege_tower.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 55,
+      "slug": "prince_stennis",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Spy"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/055_prince_stennis.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 56,
+      "slug": "siegfried_of_denesle",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/056_siegfried_of_denesle.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 57,
+      "slug": "ves",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/057_ves.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 58,
+      "slug": "crinfrid_reavers_dragon_hunter",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "TightBond": "crinfrid_reavers_dragon_hunter"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/058_crinfrid_reavers_dragon_hunter.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 59,
+      "slug": "keira_metz",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/059_keira_metz.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 60,
+      "slug": "sile_de_tansarville",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/060_sile_de_tansarville.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 61,
+      "slug": "dun_banner_medic",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Medic"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/061_dun_banner_medic.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 62,
+      "slug": "blue_stripes_commando",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "TightBond": "blue_stripes_commando"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/062_blue_stripes_commando.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 63,
+      "slug": "sigismund_dijkstra",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Spy"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/063_sigismund_dijkstra.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 64,
+      "slug": "sabrina_glevissig",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/064_sabrina_glevissig.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 65,
+      "slug": "sheldon_skaggs",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/065_sheldon_skaggs.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 66,
+      "slug": "yarpen_zigrin",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/066_yarpen_zigrin.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 67,
+      "slug": "poor_fucking_infantry",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 1,
+      "is_hero": false,
+      "max_copies": 4,
+      "deckable": true,
+      "abilities": [
+        {
+          "TightBond": "poor_fucking_infantry"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/067_poor_fucking_infantry.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 68,
+      "slug": "redanian_foot_soldier",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 1,
+      "is_hero": false,
+      "max_copies": 2,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/068_redanian_foot_soldier.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 69,
+      "slug": "kaedweni_siege_expert",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 1,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        "MoraleBoost"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/069_kaedweni_siege_expert.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 70,
+      "slug": "thaler",
+      "faction": "NorthernRealms",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 1,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Spy"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/070_thaler.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 71,
+      "slug": "letho_of_gulet",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 10,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/071_letho_of_gulet.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 72,
+      "slug": "menno_coehoorn",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 10,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Medic"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/072_menno_coehoorn.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 73,
+      "slug": "tibor_eggebracht",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 10,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/073_tibor_eggebracht.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 74,
+      "slug": "morvran_voorhis",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 10,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/074_morvran_voorhis.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 75,
+      "slug": "black_infantry_archer",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 10,
+      "is_hero": false,
+      "max_copies": 2,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/075_black_infantry_archer.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 76,
+      "slug": "heavy_zerrikanian_fire_scorpion",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 10,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/076_heavy_zerrikanian_fire_scorpion.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 77,
+      "slug": "stefan_skellen",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 9,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Spy"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/077_stefan_skellen.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 78,
+      "slug": "shilard_fitz_oesterlen",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 7,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Spy"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/078_shilard_fitz_oesterlen.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 79,
+      "slug": "cahir_mawr_dyffryn_aep_ceallach",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/079_cahir_mawr_dyffryn_aep_ceallach.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 80,
+      "slug": "assire_var_anahid",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/080_assire_var_anahid.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 81,
+      "slug": "fringilla_vigo",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/081_fringilla_vigo.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 82,
+      "slug": "siege_engineer",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/082_siege_engineer.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 83,
+      "slug": "young_emissary",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 2,
+      "deckable": true,
+      "abilities": [
+        {
+          "TightBond": "young_emissary"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/083_young_emissary.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 84,
+      "slug": "renuald_aep_matsen",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/084_renuald_aep_matsen.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 85,
+      "slug": "zerrikanian_fire_scorpion",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/085_zerrikanian_fire_scorpion.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 86,
+      "slug": "rainfarn",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/086_rainfarn.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 87,
+      "slug": "vattier_de_rideaux",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Spy"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/087_vattier_de_rideaux.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 88,
+      "slug": "cynthia",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/088_cynthia.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 89,
+      "slug": "vanhemar",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/089_vanhemar.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 90,
+      "slug": "impera_brigade_guard",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 3,
+      "is_hero": false,
+      "max_copies": 4,
+      "deckable": true,
+      "abilities": [
+        {
+          "TightBond": "impera_brigade_guard"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/090_impera_brigade_guard.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 91,
+      "slug": "morteisen",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 3,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/091_morteisen.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 92,
+      "slug": "puttkammer",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 3,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/092_puttkammer.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 93,
+      "slug": "rotten_mangonel",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 3,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/093_rotten_mangonel.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 94,
+      "slug": "nausicaa_cavalry_rider",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "TightBond": "nausicaa_cavalry_rider"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/094_nausicaa_cavalry_rider.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 95,
+      "slug": "vreemde",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/095_vreemde.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 96,
+      "slug": "albrich",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/096_albrich.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 97,
+      "slug": "sweers",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/097_sweers.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 98,
+      "slug": "etolian_auxiliary_archers",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 1,
+      "is_hero": false,
+      "max_copies": 2,
+      "deckable": true,
+      "abilities": [
+        "Medic"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/098_etolian_auxiliary_archers.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 99,
+      "slug": "siege_technician",
+      "faction": "Nilfgaard",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Medic"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/099_siege_technician.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 100,
+      "slug": "isengrim_faoiltiarna",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 10,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "MoraleBoost"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/100_isengrim_faoiltiarna.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 101,
+      "slug": "eithne",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 10,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/101_eithne.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 102,
+      "slug": "iorveth",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 10,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/102_iorveth.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 103,
+      "slug": "saesenthessis",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 10,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/103_saesenthessis.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 104,
+      "slug": "milva",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 10,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "MoraleBoost"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/104_milva.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 105,
+      "slug": "schirru",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 8,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "ScorchRow": "Siege"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/105_schirru.px",
+      "expansion": "HeartsOfStone"
+    },
+    {
+      "id": 106,
+      "slug": "dennis_cranmer",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/106_dennis_cranmer.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 107,
+      "slug": "barclay_els",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Close",
+        "Ranged"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Agile"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/107_barclay_els.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 108,
+      "slug": "dol_blathanna_scout",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Close",
+        "Ranged"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        "Agile"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/108_dol_blathanna_scout.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 109,
+      "slug": "filavandrel_aen_fidhail",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Close",
+        "Ranged"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Agile"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/109_filavandrel_aen_fidhail.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 110,
+      "slug": "yaevinn",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Close",
+        "Ranged"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Agile"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/110_yaevinn.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 111,
+      "slug": "ida_emean_aep_sivney",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/111_ida_emean_aep_sivney.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 112,
+      "slug": "havekar_smuggler",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "havekar_smuggler"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/112_havekar_smuggler.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 113,
+      "slug": "mahakaman_defender",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 5,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/113_mahakaman_defender.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 114,
+      "slug": "vrihedd_brigade_veteran",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Close",
+        "Ranged"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 2,
+      "deckable": true,
+      "abilities": [
+        "Agile"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/114_vrihedd_brigade_veteran.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 115,
+      "slug": "dol_blathanna_archer",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/115_dol_blathanna_archer.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 116,
+      "slug": "vrihedd_brigade_recruit",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/116_vrihedd_brigade_recruit.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 117,
+      "slug": "dwarven_skirmisher",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 3,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "dwarven_skirmisher"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/117_dwarven_skirmisher.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 118,
+      "slug": "ciaran_aep_easnillien",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Close",
+        "Ranged"
+      ],
+      "base_strength": 3,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Agile"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/118_ciaran_aep_easnillien.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 119,
+      "slug": "elven_skirmisher",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "elven_skirmisher"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/119_elven_skirmisher.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 120,
+      "slug": "toruviel",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/120_toruviel.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 121,
+      "slug": "riordain",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 1,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/121_riordain.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 122,
+      "slug": "havekar_healer",
+      "faction": "ScoiaTael",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        "Medic"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/122_havekar_healer.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 123,
+      "slug": "draug",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 10,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/123_draug.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 124,
+      "slug": "imlerith",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 10,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/124_imlerith.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 125,
+      "slug": "leshen",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 10,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/125_leshen.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 126,
+      "slug": "kayran",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close",
+        "Ranged"
+      ],
+      "base_strength": 8,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "MoraleBoost",
+        "Agile"
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/126_kayran.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 127,
+      "slug": "toad",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 7,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "ScorchRow": "Ranged"
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/127_toad.px",
+      "expansion": "HeartsOfStone"
+    },
+    {
+      "id": 128,
+      "slug": "crone_brewess",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "crone"
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/128_crone_brewess.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 129,
+      "slug": "crone_weavess",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "crone"
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/129_crone_weavess.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 130,
+      "slug": "crone_whispess",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "crone"
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/130_crone_whispess.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 131,
+      "slug": "fiend",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/131_fiend.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 132,
+      "slug": "arachas_behemoth",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "arachas"
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/132_arachas_behemoth.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 133,
+      "slug": "earth_elemental",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/133_earth_elemental.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 134,
+      "slug": "fire_elemental",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/134_fire_elemental.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 135,
+      "slug": "forktail",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/135_forktail.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 136,
+      "slug": "frightener",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/136_frightener.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 137,
+      "slug": "griffin",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/137_griffin.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 138,
+      "slug": "plague_maiden",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/138_plague_maiden.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 139,
+      "slug": "vampire_katakan",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "vampire"
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/139_vampire_katakan.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 140,
+      "slug": "werewolf",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/140_werewolf.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 141,
+      "slug": "grave_hag",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/141_grave_hag.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 142,
+      "slug": "ice_giant",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 5,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/142_ice_giant.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 143,
+      "slug": "arachas",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "arachas"
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/143_arachas.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 144,
+      "slug": "botchling",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/144_botchling.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 145,
+      "slug": "vampire_bruxa",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "vampire"
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/145_vampire_bruxa.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 146,
+      "slug": "vampire_ekimmara",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "vampire"
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/146_vampire_ekimmara.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 147,
+      "slug": "vampire_fleder",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "vampire"
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/147_vampire_fleder.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 148,
+      "slug": "vampire_garkain",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "vampire"
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/148_vampire_garkain.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 149,
+      "slug": "foglet",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/149_foglet.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 150,
+      "slug": "nekker",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "nekker"
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/150_nekker.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 151,
+      "slug": "celaeno_harpy",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close",
+        "Ranged"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Agile"
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/151_celaeno_harpy.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 152,
+      "slug": "harpy",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close",
+        "Ranged"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Agile"
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/152_harpy.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 153,
+      "slug": "cockatrice",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/153_cockatrice.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 154,
+      "slug": "endrega",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/154_endrega.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 155,
+      "slug": "gargoyle",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/155_gargoyle.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 156,
+      "slug": "wyvern",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/156_wyvern.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 157,
+      "slug": "ghoul",
+      "faction": "Monsters",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 1,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "ghoul"
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/157_ghoul.px",
+      "expansion": "Base"
+    },
+    {
+      "id": 158,
+      "slug": "cerys",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 10,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "clan_drummond_shield_maiden"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/158_cerys.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 159,
+      "slug": "hjalmar",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 10,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/159_hjalmar.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 160,
+      "slug": "ermion",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 8,
+      "is_hero": true,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "UnitMardroeme"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/160_ermion.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 161,
+      "slug": "olaf",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Close",
+        "Ranged"
+      ],
+      "base_strength": 12,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "MoraleBoost",
+        "Agile"
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/161_olaf.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 162,
+      "slug": "blueboy_lugos",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/162_blueboy_lugos.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 163,
+      "slug": "clan_an_craite_warrior",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "TightBond": "clan_an_craite_warrior"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/163_clan_an_craite_warrior.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 164,
+      "slug": "madman_lugos",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/164_madman_lugos.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 165,
+      "slug": "clan_brokvar_archer",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/165_clan_brokvar_archer.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 166,
+      "slug": "clan_dimun_pirate",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "ScorchGlobal"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/166_clan_dimun_pirate.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 167,
+      "slug": "war_longship",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 6,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "TightBond": "war_longship"
+        }
+      ],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/167_war_longship.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 168,
+      "slug": "berserker",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "Berserker": 183
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/168_berserker.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 169,
+      "slug": "clan_drummond_shield_maiden",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "TightBond": "clan_drummond_shield_maiden"
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/169_clan_drummond_shield_maiden.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 170,
+      "slug": "clan_heymaey_skald",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/170_clan_heymaey_skald.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 171,
+      "slug": "clan_tordarroch_armorsmith",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/171_clan_tordarroch_armorsmith.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 172,
+      "slug": "donar_an_hindar",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/172_donar_an_hindar.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 173,
+      "slug": "svanrige",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/173_svanrige.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 174,
+      "slug": "udalryk",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/174_udalryk.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 175,
+      "slug": "light_longship",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "Muster": "light_longship"
+        }
+      ],
+      "art_style": "HeraldicEmblem",
+      "sprite_key": "cards/175_light_longship.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 176,
+      "slug": "holger_blackhand",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 4,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/176_holger_blackhand.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 177,
+      "slug": "birna_bran",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "Medic"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/177_birna_bran.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 178,
+      "slug": "young_berserker",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 3,
+      "deckable": true,
+      "abilities": [
+        {
+          "Berserker": 184
+        }
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/178_young_berserker.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 179,
+      "slug": "draig_bon_dhu",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Siege"
+      ],
+      "base_strength": 2,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        "UnitHorn"
+      ],
+      "art_style": "FfrkCharacter",
+      "sprite_key": "cards/179_draig_bon_dhu.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 180,
+      "slug": "kambi",
+      "faction": "Skellige",
+      "kind": "Unit",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 0,
+      "is_hero": false,
+      "max_copies": 1,
+      "deckable": true,
+      "abilities": [
+        {
+          "Avenger": 182
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/180_kambi.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 181,
+      "slug": "bovine_defense_force",
+      "faction": "Neutral",
+      "kind": "Token",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 8,
+      "is_hero": false,
+      "max_copies": 0,
+      "deckable": false,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/181_bovine_defense_force.px",
+      "expansion": "HeartsOfStone"
+    },
+    {
+      "id": 182,
+      "slug": "hemdall",
+      "faction": "Skellige",
+      "kind": "Token",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 11,
+      "is_hero": true,
+      "max_copies": 0,
+      "deckable": false,
+      "abilities": [],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/182_hemdall.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 183,
+      "slug": "transformed_vildkaarl",
+      "faction": "Skellige",
+      "kind": "Token",
+      "rows": [
+        "Close"
+      ],
+      "base_strength": 14,
+      "is_hero": false,
+      "max_copies": 0,
+      "deckable": false,
+      "abilities": [
+        "MoraleBoost"
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/183_transformed_vildkaarl.px",
+      "expansion": "BloodAndWine"
+    },
+    {
+      "id": 184,
+      "slug": "transformed_young_vildkaarl",
+      "faction": "Skellige",
+      "kind": "Token",
+      "rows": [
+        "Ranged"
+      ],
+      "base_strength": 8,
+      "is_hero": false,
+      "max_copies": 0,
+      "deckable": false,
+      "abilities": [
+        {
+          "TightBond": "transformed_young_vildkaarl"
+        }
+      ],
+      "art_style": "PixelMonster",
+      "sprite_key": "cards/184_transformed_young_vildkaarl.px",
+      "expansion": "BloodAndWine"
+    }
+  ]
+}
