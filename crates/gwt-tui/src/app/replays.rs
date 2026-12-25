@@ -57,7 +57,10 @@ pub struct ReplaysCoachState {
 impl ReplaysCoachState {
     pub fn refresh(&mut self, storage: &Storage) {
         self.entries = storage.load_all_replays();
-        if !self.entries.is_empty() && self.cursor >= self.entries.len() {
+        if self.entries.is_empty() {
+            self.cursor = 0;
+            self.scroll = 0;
+        } else if self.cursor >= self.entries.len() {
             self.cursor = self.entries.len() - 1;
         }
     }
@@ -175,6 +178,14 @@ impl ReplaysCoachState {
                     } else {
                         self.focus_buttons = true;
                     }
+                }
+            }
+            InputAction::PagePrev => {
+                self.cursor = self.cursor.saturating_sub(8);
+            }
+            InputAction::PageNext => {
+                if len > 0 {
+                    self.cursor = (self.cursor + 8).min(len - 1);
                 }
             }
             InputAction::MoveLeft if self.focus_buttons => {
@@ -359,6 +370,9 @@ impl ReplaysCoachState {
                 Style::default().fg(theme.text_dim).bg(theme.panel_bg),
             );
         } else if vis > 0 {
+            if self.cursor >= self.entries.len() {
+                self.cursor = self.entries.len() - 1;
+            }
             if self.cursor < self.scroll {
                 self.scroll = self.cursor;
             } else if self.cursor >= self.scroll + vis {

@@ -7,13 +7,14 @@ use crate::data::{Data, Locale, pick4};
 use crate::input::{InputAction, PromptGlyphs};
 use crate::renderer::halfblock::{GraphicsMode, render_portrait_box};
 use crate::renderer::sprite_loader::Sprites;
+use crate::storage::ProgressRecord;
 use crate::theme::ThemePalette;
 use crate::widgets::button_bar::{
     ButtonOrientation, ButtonSpec, HitRect, hover_index, render_button_bar,
 };
 use crate::widgets::{
     draw_centered_text, draw_row_with_right_badge, draw_text_clipped, fill_rect, render_panel,
-    truncate_ellipsis, wrap_text_width,
+    render_panel_with_mode_pill, truncate_ellipsis, wrap_text_width,
 };
 use gwt_core::{
     CardDefId, CardKind, CareerState, DeckList, DeckValidator, Faction, MAX_DECK_SPECIALS,
@@ -32,6 +33,7 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, Default, Clone)]
 pub struct DeckBuilderHits {
+    pub mode_pill: Option<HitRect>,
     pub faction_tabs: Vec<(HitRect, usize)>,
     pub left_rows: Vec<(HitRect, usize)>,
     pub right_rows: Vec<(HitRect, usize)>,
@@ -39,7 +41,9 @@ pub struct DeckBuilderHits {
 }
 
 pub enum DeckBuilderEvent {
-    Saved,
+    SavedCareer,
+    SaveFreeDeck(Faction, DeckList),
+    ToggleFreeMode,
     Back,
 }
 
@@ -55,18 +59,34 @@ pub struct DeckBuilderState {
     pub focus_buttons: bool,
     pub button_cursor: usize,
     pub hovered_tab: Option<usize>,
+    pub hovered_mode_pill: bool,
     pub notice: Option<String>,
     pub hits: DeckBuilderHits,
 }
 
 impl DeckBuilderState {
-    pub fn open(career: &CareerState, data: &Data) -> Self {
+    pub fn open(
+        career: &CareerState,
+        progress: &ProgressRecord,
+        free_mode: bool,
+        data: &Data,
+    ) -> Self {
+        let initial_fac = if free_mode {
+            progress
+                .free_decks
+                .keys()
+                .next()
+                .copied()
+                .unwrap_or(career.active_faction)
+        } else {
+            career.active_faction
+        };
         let faction_idx = Faction::PLAYABLE
             .iter()
-            .position(|&f| f == career.active_faction)
+            .position(|&f| f == initial_fac)
             .unwrap_or(0);
         let faction = Faction::PLAYABLE[faction_idx];
-        let draft = load_or_init_faction_deck(career, data, faction);
+        let draft = load_or_init_faction_deck(career, progress, free_mode, data, faction);
         Self {
             faction_idx,
             draft,
@@ -78,18 +98,41 @@ impl DeckBuilderState {
             focus_buttons: false,
             button_cursor: 0,
             hovered_tab: None,
+            hovered_mode_pill: false,
             notice: None,
             hits: DeckBuilderHits::default(),
         }
+    }
+
+    pub fn sync_for_mode(
+        &mut self,
+        career: &CareerState,
+        progress: &ProgressRecord,
+        free_mode: bool,
+        data: &Data,
+    ) {
+        self.draft = load_or_init_faction_deck(career, progress, free_mode, data, self.faction());
+        self.left_cursor = 0;
+        self.left_scroll = 0;
+        self.right_cursor = 0;
+        self.right_scroll = 0;
+        self.notice = None;
     }
 
     pub fn faction(&self) -> Faction {
         Faction::PLAYABLE[self.faction_idx % Faction::PLAYABLE.len()]
     }
 
-    fn switch_faction(&mut self, new_idx: usize, career: &CareerState, data: &Data) {
+    fn switch_faction(
+        &mut self,
+        new_idx: usize,
+        career: &CareerState,
+        progress: &ProgressRecord,
+        free_mode: bool,
+        data: &Data,
+    ) {
         self.faction_idx = new_idx % Faction::PLAYABLE.len();
-        self.draft = load_or_init_faction_deck(career, data, self.faction());
+        self.draft = load_or_init_faction_deck(career, progress, free_mode, data, self.faction());
         self.left_cursor = 0;
         self.left_scroll = 0;
         self.right_cursor = 0;
@@ -105,8 +148,13 @@ impl DeckBuilderState {
         m
     }
 
-    /// Left pool entries: `(CardDefId, remaining_available, owned)`.
-    fn available_pool(&self, career: &CareerState, data: &Data) -> Vec<(CardDefId, usize, u8)> {
+    /// Left pool entries: `(CardDefId, remaining_available, allowed_max)`.
+    pub(crate) fn available_pool(
+        &self,
+        career: &CareerState,
+        free_mode: bool,
+        data: &Data,
+    ) -> Vec<(CardDefId, usize, u8)> {
         let in_deck = self.deck_counts();
         let faction = self.faction();
         let mut out = Vec::new();
@@ -117,14 +165,18 @@ impl DeckBuilderState {
             if def.faction != faction && def.faction != Faction::Neutral {
                 continue;
             }
-            let owned = career.inventory.count(def.id);
-            if owned == 0 {
+            let allowed = if free_mode {
+                def.max_copies
+            } else {
+                career.inventory.count(def.id)
+            };
+            if allowed == 0 {
                 continue;
             }
             let used = in_deck.get(&def.id).copied().unwrap_or(0);
-            let avail = usize::from(owned).saturating_sub(used);
+            let avail = usize::from(allowed).saturating_sub(used);
             if avail > 0 {
-                out.push((def.id, avail, owned));
+                out.push((def.id, avail, allowed));
             }
         }
         out
@@ -135,17 +187,21 @@ impl DeckBuilderState {
         self.deck_counts().into_iter().collect()
     }
 
-    fn cycle_leader(&mut self, career: &CareerState, data: &Data) {
+    fn cycle_leader(&mut self, career: &CareerState, free_mode: bool, data: &Data) {
         let leaders = data.catalog.leaders_for_faction(self.faction());
-        let owned: Vec<CardDefId> = leaders
-            .iter()
-            .filter(|l| career.inventory.count(l.id) > 0)
-            .map(|l| l.id)
-            .collect();
-        let pool = if owned.is_empty() {
-            leaders.iter().map(|l| l.id).collect::<Vec<_>>()
+        let pool: Vec<CardDefId> = if free_mode {
+            leaders.iter().map(|l| l.id).collect()
         } else {
-            owned
+            let owned: Vec<CardDefId> = leaders
+                .iter()
+                .filter(|l| career.inventory.count(l.id) > 0)
+                .map(|l| l.id)
+                .collect();
+            if owned.is_empty() {
+                leaders.iter().map(|l| l.id).collect()
+            } else {
+                owned
+            }
         };
         if pool.is_empty() {
             return;
@@ -157,26 +213,53 @@ impl DeckBuilderState {
         self.draft.leader = pool[(pos + 1) % pool.len()];
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn handle_action(
         &mut self,
         action: InputAction,
         career: &mut CareerState,
+        progress: &ProgressRecord,
+        free_mode: bool,
         data: &Data,
         locale: Locale,
     ) -> Option<DeckBuilderEvent> {
-        let pool = self.available_pool(career, data);
+        let pool = self.available_pool(career, free_mode, data);
         let deck_list = self.deck_entries();
 
         match action {
             InputAction::PrevTab => {
                 let n = Faction::PLAYABLE.len();
-                self.switch_faction((self.faction_idx + n - 1) % n, career, data);
+                self.switch_faction(
+                    (self.faction_idx + n - 1) % n,
+                    career,
+                    progress,
+                    free_mode,
+                    data,
+                );
             }
             InputAction::NextTab => {
-                self.switch_faction(self.faction_idx + 1, career, data);
+                self.switch_faction(self.faction_idx + 1, career, progress, free_mode, data);
             }
             InputAction::UseLeader => {
-                self.cycle_leader(career, data);
+                self.cycle_leader(career, free_mode, data);
+            }
+            InputAction::Inspect => {
+                self.focus_right = !self.focus_right;
+                self.focus_buttons = false;
+            }
+            InputAction::PagePrev => {
+                if self.focus_right {
+                    self.right_cursor = self.right_cursor.saturating_sub(8);
+                } else {
+                    self.left_cursor = self.left_cursor.saturating_sub(8);
+                }
+            }
+            InputAction::PageNext => {
+                if self.focus_right && !deck_list.is_empty() {
+                    self.right_cursor = (self.right_cursor + 8).min(deck_list.len() - 1);
+                } else if !self.focus_right && !pool.is_empty() {
+                    self.left_cursor = (self.left_cursor + 8).min(pool.len() - 1);
+                }
             }
             InputAction::MoveLeft => {
                 if self.focus_buttons {
@@ -218,7 +301,13 @@ impl DeckBuilderState {
             }
             InputAction::Confirm => {
                 if self.focus_buttons {
-                    return self.trigger_button(self.button_cursor, career, data, locale);
+                    return self.trigger_button(
+                        self.button_cursor,
+                        career,
+                        free_mode,
+                        data,
+                        locale,
+                    );
                 }
                 if self.focus_right {
                     if let Some(&(cid, _)) = deck_list.get(self.right_cursor)
@@ -238,6 +327,10 @@ impl DeckBuilderState {
 
     pub fn handle_hover(&mut self, pos: Position) {
         self.hovered_tab = None;
+        self.hovered_mode_pill = self.hits.mode_pill.is_some_and(|r| r.contains(pos));
+        if self.hovered_mode_pill {
+            return;
+        }
         for &(r, idx) in &self.hits.faction_tabs {
             if r.contains(pos) {
                 self.hovered_tab = Some(idx);
@@ -266,20 +359,26 @@ impl DeckBuilderState {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn handle_click(
         &mut self,
         pos: Position,
         career: &mut CareerState,
+        progress: &ProgressRecord,
+        free_mode: bool,
         data: &Data,
         locale: Locale,
     ) -> Option<DeckBuilderEvent> {
+        if self.hits.mode_pill.is_some_and(|r| r.contains(pos)) {
+            return Some(DeckBuilderEvent::ToggleFreeMode);
+        }
         if let Some(idx) = self
             .hits
             .faction_tabs
             .iter()
             .find_map(|&(r, idx)| r.contains(pos).then_some(idx))
         {
-            self.switch_faction(idx, career, data);
+            self.switch_faction(idx, career, progress, free_mode, data);
             return None;
         }
         if let Some(idx) = self
@@ -291,7 +390,7 @@ impl DeckBuilderState {
             self.focus_right = false;
             self.focus_buttons = false;
             self.left_cursor = idx;
-            let pool = self.available_pool(career, data);
+            let pool = self.available_pool(career, free_mode, data);
             if let Some(&(cid, _, _)) = pool.get(idx) {
                 self.draft.cards.push(cid);
             }
@@ -316,7 +415,8 @@ impl DeckBuilderState {
         }
         if let Some(i) = self.hits.button_rects.iter().position(|r| r.contains(pos)) {
             self.button_cursor = i;
-            return self.trigger_button(i, career, data, locale);
+            self.focus_buttons = true;
+            return self.trigger_button(i, career, free_mode, data, locale);
         }
         None
     }
@@ -325,28 +425,51 @@ impl DeckBuilderState {
         &mut self,
         idx: usize,
         career: &mut CareerState,
+        free_mode: bool,
         data: &Data,
         locale: Locale,
     ) -> Option<DeckBuilderEvent> {
         match idx {
             0 => {
-                match DeckValidator::validate(&self.draft, &data.catalog, Some(&career.inventory)) {
+                let inv = if free_mode {
+                    None
+                } else {
+                    Some(&career.inventory)
+                };
+                match DeckValidator::validate(&self.draft, &data.catalog, inv) {
                     Ok(_) => {
-                        career
-                            .saved_decks
-                            .insert(self.faction(), self.draft.clone());
-                        career.active_faction = self.faction();
-                        self.notice = Some(
-                            pick4(
-                                locale,
-                                "牌组已保存并设为当前出战阵营！",
-                                "牌組已保存並設為當前出戰陣營！",
-                                "Deck saved & set as active career faction!",
-                                "デッキを保存し使用勢力に設定しました！",
-                            )
-                            .to_string(),
-                        );
-                        Some(DeckBuilderEvent::Saved)
+                        if free_mode {
+                            self.notice = Some(
+                                pick4(
+                                    locale,
+                                    "自由牌组已保存至 progress.v1.json ✓（不影响生涯存档）",
+                                    "自由牌組已保存至 progress.v1.json ✓（不影響生涯存檔）",
+                                    "Free deck saved to progress.v1.json ✓ (career untouched)",
+                                    "フリーデッキを progress.v1.json に保存 ✓（キャリア未反映）",
+                                )
+                                .to_string(),
+                            );
+                            Some(DeckBuilderEvent::SaveFreeDeck(
+                                self.faction(),
+                                self.draft.clone(),
+                            ))
+                        } else {
+                            career
+                                .saved_decks
+                                .insert(self.faction(), self.draft.clone());
+                            career.active_faction = self.faction();
+                            self.notice = Some(
+                                pick4(
+                                    locale,
+                                    "牌组已保存并设为当前出战阵营！",
+                                    "牌組已保存並設為當前出戰陣營！",
+                                    "Deck saved & set as active career faction!",
+                                    "デッキを保存し使用勢力に設定しました！",
+                                )
+                                .to_string(),
+                            );
+                            Some(DeckBuilderEvent::SavedCareer)
+                        }
                     }
                     Err(errs) => {
                         self.notice = Some(format!(
@@ -365,7 +488,7 @@ impl DeckBuilderState {
                 }
             }
             1 => {
-                self.cycle_leader(career, data);
+                self.cycle_leader(career, free_mode, data);
                 None
             }
             _ => Some(DeckBuilderEvent::Back),
@@ -378,6 +501,7 @@ impl DeckBuilderState {
         frame: &mut Frame,
         area: Rect,
         career: &CareerState,
+        free_mode: bool,
         data: &Data,
         sprites: &Sprites,
         locale: Locale,
@@ -401,20 +525,34 @@ impl DeckBuilderState {
             ])
             .split(area);
 
-        // Top Faction Tabs + Real-time DeckValidator bar
-        let top_inner = render_panel(
-            frame.buffer_mut(),
-            outer[0],
-            Some(pick4(
+        // Top Faction Tabs + Real-time DeckValidator bar + Clickable Mode Pill
+        let header_title = if free_mode {
+            pick4(
+                locale,
+                "双栏牌组构筑器 [自由模式 · 全185卡]",
+                "雙欄牌組構築器 [自由模式 · 全185卡]",
+                "Deck Builder [FREE MODE · All 185 Cards]",
+                "デッキ構築 [フリーモード · 全185枚]",
+            )
+        } else {
+            pick4(
                 locale,
                 "双栏牌组构筑器 (Deck Builder)",
                 "雙欄牌組構築器 (Deck Builder)",
                 "Dual-Column Deck Builder",
                 "デッキ構築 (Deck Builder)",
-            )),
-            false,
+            )
+        };
+        let (top_inner, mode_pill) = render_panel_with_mode_pill(
+            frame.buffer_mut(),
+            outer[0],
+            Some(header_title),
+            free_mode,
+            self.hovered_mode_pill,
+            locale,
             theme,
         );
+        self.hits.mode_pill = mode_pill;
         let buf = frame.buffer_mut();
         if top_inner.height >= 2 {
             let tw = (top_inner.width / 5).max(8);
@@ -450,8 +588,12 @@ impl DeckBuilderState {
                 self.hits.faction_tabs.push((r, i));
             }
 
-            let val_res =
-                DeckValidator::validate(&self.draft, &data.catalog, Some(&career.inventory));
+            let inv = if free_mode {
+                None
+            } else {
+                Some(&career.inventory)
+            };
+            let val_res = DeckValidator::validate(&self.draft, &data.catalog, inv);
             let (status_line, status_col) = match val_res {
                 Ok(sum) => (
                     format!(
@@ -497,30 +639,43 @@ impl DeckBuilderState {
             ])
             .split(outer[1]);
 
-        let pool = self.available_pool(career, data);
+        let pool = self.available_pool(career, free_mode, data);
         let deck_entries = self.deck_entries();
-        if !pool.is_empty() && self.left_cursor >= pool.len() {
+        if pool.is_empty() {
+            self.left_cursor = 0;
+            self.left_scroll = 0;
+        } else if self.left_cursor >= pool.len() {
             self.left_cursor = pool.len() - 1;
         }
-        if !deck_entries.is_empty() && self.right_cursor >= deck_entries.len() {
+        if deck_entries.is_empty() {
+            self.right_cursor = 0;
+            self.right_scroll = 0;
+        } else if self.right_cursor >= deck_entries.len() {
             self.right_cursor = deck_entries.len() - 1;
         }
 
-        // Left: Available collection
+        // Left: Available collection (or full Free Pool)
+        let pool_title = if free_mode {
+            pick4(
+                locale,
+                "全185自由卡池",
+                "全185自由卡池",
+                "Free Pool (All 185)",
+                "フリー全185プール",
+            )
+        } else {
+            pick4(
+                locale,
+                "可用收藏池",
+                "可用收藏池",
+                "Collection Pool",
+                "所持プール",
+            )
+        };
         let left_inner = render_panel(
             frame.buffer_mut(),
             cols[0],
-            Some(&format!(
-                "{} ({})",
-                pick4(
-                    locale,
-                    "可用收藏池",
-                    "可用收藏池",
-                    "Collection Pool",
-                    "所持プール"
-                ),
-                pool.len()
-            )),
+            Some(&format!("{pool_title} ({})", pool.len())),
             !self.focus_right && !self.focus_buttons,
             theme,
         );
@@ -741,7 +896,21 @@ impl DeckBuilderState {
     }
 }
 
-fn load_or_init_faction_deck(career: &CareerState, data: &Data, faction: Faction) -> DeckList {
+fn load_or_init_faction_deck(
+    career: &CareerState,
+    progress: &ProgressRecord,
+    free_mode: bool,
+    data: &Data,
+    faction: Faction,
+) -> DeckList {
+    if free_mode {
+        if let Some(saved) = progress.free_decks.get(&faction) {
+            return saved.clone();
+        }
+        if let Some(&preset_idx) = data.presets_for_faction(faction).first() {
+            return data.presets[preset_idx].deck.clone();
+        }
+    }
     if let Some(saved) = career.saved_decks.get(&faction) {
         return saved.clone();
     }
@@ -806,8 +975,15 @@ impl OwnershipFilter {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CollectionEvent {
+    ToggleFreeMode,
+    Back,
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct CollectionHits {
+    pub mode_pill: Option<HitRect>,
     pub faction_tabs: Vec<(HitRect, usize)>,
     pub list_rows: Vec<(HitRect, usize)>,
     pub button_rects: Vec<HitRect>,
@@ -825,6 +1001,7 @@ pub struct CollectionState {
     pub focus_buttons: bool,
     pub button_cursor: usize,
     pub hovered_tab: Option<usize>,
+    pub hovered_mode_pill: bool,
     pub hits: CollectionHits,
 }
 
@@ -863,7 +1040,7 @@ impl CollectionState {
         action: InputAction,
         career: &CareerState,
         data: &Data,
-    ) -> bool {
+    ) -> Option<CollectionEvent> {
         let cards = self.filtered_cards(career, data);
         let len = cards.len();
         match action {
@@ -872,12 +1049,12 @@ impl CollectionState {
                 self.cursor = 0;
                 self.scroll = 0;
             }
-            InputAction::NextTab => {
+            InputAction::NextTab | InputAction::Inspect => {
                 self.faction_filter = (self.faction_filter + 1) % 7;
                 self.cursor = 0;
                 self.scroll = 0;
             }
-            InputAction::ToggleFilter => {
+            InputAction::UseLeader => {
                 self.ownership = self.ownership.next();
                 self.cursor = 0;
                 self.scroll = 0;
@@ -926,21 +1103,27 @@ impl CollectionState {
                 0 => {
                     self.kind_filter = (self.kind_filter + 1) % 5;
                     self.cursor = 0;
+                    self.scroll = 0;
                 }
                 1 => {
                     self.ownership = self.ownership.next();
                     self.cursor = 0;
+                    self.scroll = 0;
                 }
-                _ => return true,
+                _ => return Some(CollectionEvent::Back),
             },
-            InputAction::Cancel | InputAction::Quit => return true,
+            InputAction::Cancel | InputAction::Quit => return Some(CollectionEvent::Back),
             _ => {}
         }
-        false
+        None
     }
 
     pub fn handle_hover(&mut self, pos: Position) {
         self.hovered_tab = None;
+        self.hovered_mode_pill = self.hits.mode_pill.is_some_and(|r| r.contains(pos));
+        if self.hovered_mode_pill {
+            return;
+        }
         for &(r, idx) in &self.hits.faction_tabs {
             if r.contains(pos) {
                 self.hovered_tab = Some(idx);
@@ -960,39 +1143,45 @@ impl CollectionState {
         }
     }
 
-    pub fn handle_click(&mut self, pos: Position) -> bool {
+    pub fn handle_click(&mut self, pos: Position) -> Option<CollectionEvent> {
+        if self.hits.mode_pill.is_some_and(|r| r.contains(pos)) {
+            return Some(CollectionEvent::ToggleFreeMode);
+        }
         for &(r, idx) in &self.hits.faction_tabs {
             if r.contains(pos) {
                 self.faction_filter = idx;
                 self.cursor = 0;
                 self.scroll = 0;
-                return false;
+                return None;
             }
         }
         for &(r, idx) in &self.hits.list_rows {
             if r.contains(pos) {
                 self.cursor = idx;
                 self.focus_buttons = false;
-                return false;
+                return None;
             }
         }
         for (i, r) in self.hits.button_rects.iter().enumerate() {
             if r.contains(pos) {
                 self.button_cursor = i;
+                self.focus_buttons = true;
                 match i {
                     0 => {
                         self.kind_filter = (self.kind_filter + 1) % 5;
                         self.cursor = 0;
+                        self.scroll = 0;
                     }
                     1 => {
                         self.ownership = self.ownership.next();
                         self.cursor = 0;
+                        self.scroll = 0;
                     }
-                    _ => return true,
+                    _ => return Some(CollectionEvent::Back),
                 }
             }
         }
-        false
+        None
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1001,6 +1190,7 @@ impl CollectionState {
         frame: &mut Frame,
         area: Rect,
         career: &CareerState,
+        free_mode: bool,
         data: &Data,
         sprites: &Sprites,
         locale: Locale,
@@ -1016,7 +1206,10 @@ impl CollectionState {
         );
 
         let cards = self.filtered_cards(career, data);
-        if !cards.is_empty() && self.cursor >= cards.len() {
+        if cards.is_empty() {
+            self.cursor = 0;
+            self.scroll = 0;
+        } else if self.cursor >= cards.len() {
             self.cursor = cards.len() - 1;
         }
 
@@ -1042,27 +1235,29 @@ impl CollectionState {
             4 => pick4(locale, "衍生物", "衍生物", "Tokens", "トークン"),
             _ => pick4(locale, "全类别", "全類別", "All Kinds", "全種"),
         };
-        let top_inner = render_panel(
+        let top_title = format!(
+            "{} | {kind_lbl} | {} | {}/{}",
+            pick4(
+                locale,
+                "185 卡收藏图鉴",
+                "185 卡收藏圖鑑",
+                "185-Card Binder",
+                "185枚カード図鑑"
+            ),
+            self.ownership.label(locale),
+            cards.len(),
+            data.catalog.len()
+        );
+        let (top_inner, mode_pill) = render_panel_with_mode_pill(
             frame.buffer_mut(),
             outer[0],
-            Some(&format!(
-                "{} (185) | {}: {kind_lbl} | {}: {} | {}/{}",
-                pick4(
-                    locale,
-                    "185 卡收藏图鉴",
-                    "185 卡收藏圖鑑",
-                    "185-Card Collection Binder",
-                    "185枚カード図鑑"
-                ),
-                pick4(locale, "类别", "類別", "Kind", "種類"),
-                pick4(locale, "筛选", "篩選", "Filter", "絞込"),
-                self.ownership.label(locale),
-                cards.len(),
-                data.catalog.len()
-            )),
-            false,
+            Some(&top_title),
+            free_mode,
+            self.hovered_mode_pill,
+            locale,
             theme,
         );
+        self.hits.mode_pill = mode_pill;
         let tab_labels = ["ALL", "NR", "NG", "ST", "MO", "SK", "NE"];
         if top_inner.height > 0 && top_inner.width > 0 {
             let tw = (top_inner.width / 7).max(5);
@@ -1137,14 +1332,23 @@ impl CollectionState {
                         .fg(theme.select_fg)
                         .bg(theme.select_bg)
                         .add_modifier(Modifier::BOLD)
-                } else if owned == 0 && def.max_copies > 0 {
+                } else if !free_mode && owned == 0 && def.max_copies > 0 {
                     Style::default().fg(theme.text_dim).bg(theme.panel_bg)
                 } else {
                     Style::default().fg(theme.text).bg(theme.panel_bg)
                 };
                 fill_rect(buf, r, st);
                 let prefix = if sel { "▸ " } else { "  " };
-                let badge = format!("[{}] {owned}/{}", def.faction.code(), def.max_copies);
+                let badge = if free_mode {
+                    format!(
+                        "[{}] {} {owned}/{}",
+                        def.faction.code(),
+                        pick4(locale, "自由·生涯", "自由·生涯", "Free·Car", "自由·進行"),
+                        def.max_copies
+                    )
+                } else {
+                    format!("[{}] {owned}/{}", def.faction.code(), def.max_copies)
+                };
                 draw_row_with_right_badge(
                     buf,
                     r,
@@ -1153,13 +1357,15 @@ impl CollectionState {
                     st,
                     &badge,
                     Style::default()
-                        .fg(if def.max_copies > 0 && owned >= def.max_copies {
-                            theme.buff_green
-                        } else if owned > 0 {
-                            theme.hero_gold
-                        } else {
-                            theme.text_dim
-                        })
+                        .fg(
+                            if free_mode || (def.max_copies > 0 && owned >= def.max_copies) {
+                                theme.buff_green
+                            } else if owned > 0 {
+                                theme.hero_gold
+                            } else {
+                                theme.text_dim
+                            },
+                        )
                         .bg(if sel { theme.select_bg } else { theme.panel_bg }),
                 );
                 self.hits.list_rows.push((r, idx));
@@ -1207,13 +1413,30 @@ impl CollectionState {
             let owned = career.inventory.count(cid);
             let mut y = info.y;
             let max_y = info.y + info.height;
-            let meta = format!(
-                "{} | STR {} | Own {owned}/{} | {:?}",
-                data.faction_name(locale, def.faction),
-                def.base_strength,
-                def.max_copies,
-                def.expansion
-            );
+            let meta = if free_mode {
+                format!(
+                    "{} | STR {} | {} {owned}/{} | {:?}",
+                    data.faction_name(locale, def.faction),
+                    def.base_strength,
+                    pick4(
+                        locale,
+                        "自由可用 · 生涯",
+                        "自由可用 · 生涯",
+                        "Free Open · Career",
+                        "フリー開放 · 進行"
+                    ),
+                    def.max_copies,
+                    def.expansion
+                )
+            } else {
+                format!(
+                    "{} | STR {} | Own {owned}/{} | {:?}",
+                    data.faction_name(locale, def.faction),
+                    def.base_strength,
+                    def.max_copies,
+                    def.expansion
+                )
+            };
             if y < max_y {
                 draw_text_clipped(
                     buf,
@@ -1258,7 +1481,7 @@ impl CollectionState {
         }
 
         let b0 = format!("[←/→] {kind_lbl}");
-        let b1 = format!("[F] {}", self.ownership.label(locale));
+        let b1 = format!("[X] {}", self.ownership.label(locale));
         let b2 = pick4(
             locale,
             "[Esc] 返回",

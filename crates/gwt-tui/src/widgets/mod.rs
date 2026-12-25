@@ -5,6 +5,7 @@
 pub mod battlefield;
 pub mod button_bar;
 
+use crate::data::{Locale, pick4};
 use crate::theme::ThemePalette;
 use ratatui::{
     buffer::Buffer,
@@ -249,6 +250,115 @@ pub fn render_panel_styled(
         area.width.saturating_sub(2),
         area.height.saturating_sub(2),
     )
+}
+
+/// Localized label for the global Career / Free card pool pill.
+pub const fn mode_pill_label(free_mode: bool, wide: bool, locale: Locale) -> &'static str {
+    if free_mode {
+        if wide {
+            pick4(
+                locale,
+                "[F] 自由卡池(185全卡开放)",
+                "[F] 自由卡池(185全卡開放)",
+                "[F] FREE POOL(All 185 Open)",
+                "[F] フリー(185全開放)",
+            )
+        } else {
+            pick4(
+                locale,
+                "[F] 自由(185)",
+                "[F] 自由(185)",
+                "[F] FREE(185)",
+                "[F] フリー(185)",
+            )
+        }
+    } else if wide {
+        pick4(
+            locale,
+            "[F] ★生涯卡池(收集锁)",
+            "[F] ★生涯卡池(收集鎖)",
+            "[F] ★CAREER POOL(Locked)",
+            "[F] ★キャリア(収集制限)",
+        )
+    } else {
+        pick4(
+            locale,
+            "[F] ★生涯(锁)",
+            "[F] ★生涯(鎖)",
+            "[F] ★CAREER",
+            "[F] ★キャリア",
+        )
+    }
+}
+
+/// Renders a standard panel with a right-aligned clickable Career/Free mode pill
+/// embedded cleanly into its top border (guaranteed zero CJK overlap with the left title).
+#[allow(clippy::too_many_arguments)]
+pub fn render_panel_with_mode_pill(
+    buf: &mut Buffer,
+    area: Rect,
+    title: Option<&str>,
+    free_mode: bool,
+    pill_hovered: bool,
+    locale: Locale,
+    theme: &ThemePalette,
+) -> (Rect, Option<Rect>) {
+    let wide = area.width >= 104;
+    let raw_pill = mode_pill_label(free_mode, wide, locale);
+    let pill_text = format!(" {raw_pill} ");
+    let pill_w = pill_text.width() as u16;
+    let show_pill = area.width >= pill_w.saturating_add(12) && area.height >= 2;
+
+    let left_title = if let Some(t) = title {
+        if show_pill {
+            let max_title_w = usize::from(area.width.saturating_sub(pill_w + 7));
+            Some(truncate_ellipsis(t, max_title_w))
+        } else {
+            Some(t.to_string())
+        }
+    } else {
+        None
+    };
+
+    let border_col = if free_mode {
+        theme.buff_green
+    } else {
+        theme.border
+    };
+    let inner = render_panel_styled(
+        buf,
+        area,
+        left_title.as_deref(),
+        theme.panel_bg,
+        border_col,
+        false,
+        theme,
+    );
+
+    if !show_pill {
+        return (inner, None);
+    }
+
+    let px = area.x + area.width.saturating_sub(pill_w + 2);
+    let py = area.y;
+    let pill_style = if pill_hovered {
+        Style::default()
+            .fg(theme.bg)
+            .bg(theme.hero_gold)
+            .add_modifier(Modifier::BOLD)
+    } else if free_mode {
+        Style::default()
+            .fg(theme.bg)
+            .bg(theme.buff_green)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default()
+            .fg(theme.hero_gold)
+            .bg(theme.select_bg)
+            .add_modifier(Modifier::BOLD)
+    };
+    buf.set_string(px, py, pill_text, pill_style);
+    (inner, Some(Rect::new(px, py, pill_w, 1)))
 }
 
 pub fn format_progress_bar(current: usize, total: usize, slots: usize) -> String {

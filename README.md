@@ -15,11 +15,22 @@ The project targets the Complete Edition 1.31 / 4.04 card pool and rules: 185 ca
 
   This project does not add custom card abilities or use mechanics from the standalone online *Gwent* game.
 - **Full terminal game**: Ratatui interface with keyboard, mouse, and gamepad input; multiple game modes and screens include local matches, career, deck building, collection, puzzles, tutorials, daily play, workshop, achievements, replays, and post-match Coach review.
+- **Global Free Mode & Career Mode**: Switch between progression-locked Career Mode and Free Mode (`free_mode` in `settings.json`, toggled from the header mode pill, screen shortcut, or Settings). Free Mode opens all 185 cards, 22 leaders, independent per-faction `free_decks` (`progress.v1.json`), all 6 regions, both 4-round tournaments, and sparring against any of the 72 canonical NPC opponents without modifying career unlocks, crowns, or achievements.
 - **Standalone AI engine**: `gwt-engine` offers macro-strategy search, legal-action and position-evaluation commands, and puzzle solving through GWI v1.
 - **Original pixel-art assets**: 201 original `.px v3` sprites, including all 185 card entries, 22 leader portraits, faction emblems, UI art, and a Continent map. Character portraits use an original 16-bit, Final Fantasy Record Keeper (FFRK)-inspired chibi presentation; monsters, heraldry, and maps use original pixel-art designs. No game-extracted artwork is included.
 - **Four locales**: Simplified Chinese (`zh-CN`), Traditional Chinese (`zh-TW`), English (`en`), and Japanese (`ja`).
 - **Terminal-friendly rendering**: TrueColor half-block rendering with a text-only fallback, seven themes including a monochrome high-contrast theme, and a standalone sprite gallery.
 - **Local-first and private**: No network or audio dependencies. AI and external engines receive masked `BotView` position data rather than unrevealed opponent information.
+
+## Prebuilt binaries (5 platforms)
+
+Tagged releases publish archives and SHA-256 checksums for five targets:
+
+- `windows-x86_64` (`.zip`)
+- `linux-x86_64` (`.tar.gz`)
+- `linux-aarch64` (`.tar.gz`, built natively on `ubuntu-24.04-arm`)
+- `macos-x86_64` (`.tar.gz`, built natively on `macos-15-intel`)
+- `macos-aarch64` (`.tar.gz`, cross-compiled on `macos-15-intel` and verified with `lipo -info` / `file`)
 
 ## Build
 

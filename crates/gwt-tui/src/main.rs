@@ -316,6 +316,7 @@ fn main() {
                     Event::FocusLost => {
                         terminal_focused = false;
                         gamepad.on_focus_lost();
+                        app.on_focus_lost();
                     }
                     Event::FocusGained => {
                         terminal_focused = true;

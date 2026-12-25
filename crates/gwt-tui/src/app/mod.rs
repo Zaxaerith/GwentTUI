@@ -12,7 +12,9 @@ pub mod screens;
 mod tests;
 
 use crate::app::career::{CareerEvent, CareerUiState};
-use crate::app::deck_collection::{CollectionState, DeckBuilderEvent, DeckBuilderState};
+use crate::app::deck_collection::{
+    CollectionEvent, CollectionState, DeckBuilderEvent, DeckBuilderState,
+};
 use crate::app::match_play::{MatchContext, MatchControlFlow, MatchSession, MatchSettlement};
 use crate::app::modes::{
     AchievementsState, DailyLobbyEvent, DailyLobbyState, LobbyChoice, PuzzlesLobbyState,
@@ -90,6 +92,7 @@ pub struct App {
     pub active_match: Option<MatchSession>,
     pub screen_hits: ScreenHitMap,
     pub saved_replay_count: usize,
+    pub active_free_faction: Faction,
     pub status_toast: Option<String>,
     viewport_too_small: bool,
 }
@@ -109,7 +112,13 @@ impl App {
         let saved_replay_count = storage.replay_files().map(|v| v.len()).unwrap_or(0);
         let status_toast = c_warn.or(p_warn);
         let quick_setup = QuickSetupState::new(external_engine_p2.is_some());
-        let deck_builder = DeckBuilderState::open(&career, &data);
+        let active_free_faction = progress
+            .free_decks
+            .keys()
+            .next()
+            .copied()
+            .unwrap_or(career.active_faction);
+        let deck_builder = DeckBuilderState::open(&career, &progress, settings.free_mode, &data);
 
         Self {
             data,
@@ -147,8 +156,43 @@ impl App {
             active_match: None,
             screen_hits: ScreenHitMap::default(),
             saved_replay_count,
+            active_free_faction,
             status_toast,
             viewport_too_small: false,
+        }
+    }
+
+    pub fn toggle_free_mode(&mut self) {
+        self.settings.free_mode = !self.settings.free_mode;
+        let _ = self.storage.save_settings(&self.settings);
+        if self.screen == Screen::DeckBuilder {
+            self.deck_builder.sync_for_mode(
+                &self.career,
+                &self.progress,
+                self.settings.free_mode,
+                &self.data,
+            );
+        }
+        let msg = if self.settings.free_mode {
+            pick4(
+                self.settings.locale,
+                "已切换至自由模式：185 全卡 & 全地区/全对手开放（不计生涯进度）",
+                "已切換至自由模式：185 全卡 & 全地區/全對手開放（不計生涯進度）",
+                "Free Mode ON: All 185 cards & all opponents open (career untouched)",
+                "フリーモードON：全185枚＆全対戦相手開放（キャリア未反映）",
+            )
+        } else {
+            pick4(
+                self.settings.locale,
+                "已切换至生涯模式：遵循收集锁与大陆解锁进度",
+                "已切換至生涯模式：遵循收集鎖與大陸解鎖進度",
+                "Career Mode ON: Collection lock & Continent progression active",
+                "キャリアモードON：収集制限＆大陸進行が有効",
+            )
+        };
+        self.status_toast = Some(msg.to_string());
+        if self.screen == Screen::Career {
+            self.career_ui.notice = Some(msg.to_string());
         }
     }
 
@@ -171,6 +215,12 @@ impl App {
         }
         self.workshop.tick(self.settings.locale);
         self.replays_ui.tick();
+    }
+
+    pub fn on_focus_lost(&mut self) {
+        if let Some(session) = &mut self.active_match {
+            session.on_focus_lost();
+        }
     }
 
     pub fn handle_key_event(&mut self, key: KeyEvent) {
@@ -259,6 +309,11 @@ impl App {
             }
             Screen::PlayHub => {
                 self.play_hub.hovered_tab = None;
+                self.play_hub.hovered_mode_pill =
+                    self.screen_hits.mode_pill.is_some_and(|r| r.contains(pos));
+                if self.play_hub.hovered_mode_pill {
+                    return;
+                }
                 for &(r, tab) in &self.screen_hits.tab_rects {
                     if r.contains(pos) {
                         self.play_hub.hovered_tab = Some(tab);
@@ -278,6 +333,11 @@ impl App {
                 }
             }
             Screen::QuickSetup => {
+                self.quick_setup.hovered_mode_pill =
+                    self.screen_hits.mode_pill.is_some_and(|r| r.contains(pos));
+                if self.quick_setup.hovered_mode_pill {
+                    return;
+                }
                 for &(r, idx) in &self.screen_hits.list_rects {
                     if r.contains(pos) {
                         self.quick_setup.cursor = idx;
@@ -291,10 +351,15 @@ impl App {
                 }
             }
             Screen::Settings => {
+                self.settings_ui.hovered_mode_pill = false;
                 if self.settings_ui.confirm_reset_open {
                     if let Some(i) = hover_index(&self.screen_hits.modal_buttons, pos) {
                         self.settings_ui.confirm_reset_cursor = i;
                     }
+                    return;
+                }
+                if self.screen_hits.mode_pill.is_some_and(|r| r.contains(pos)) {
+                    self.settings_ui.hovered_mode_pill = true;
                     return;
                 }
                 for &(r, idx) in &self.screen_hits.list_rects {
@@ -349,9 +414,34 @@ impl App {
                 ));
                 return;
             }
+            InputAction::NextLocale if self.screen != Screen::Settings => {
+                self.settings.locale = crate::data::locale_next(self.settings.locale);
+                let _ = self.storage.save_settings(&self.settings);
+                self.status_toast = Some(format!(
+                    "Language: {}",
+                    crate::data::locale_label(self.settings.locale)
+                ));
+                return;
+            }
             InputAction::ToggleRenderMode => {
                 self.settings.graphics_mode = self.settings.graphics_mode.toggle();
                 let _ = self.storage.save_settings(&self.settings);
+                return;
+            }
+            InputAction::ToggleFilter
+                if matches!(
+                    self.screen,
+                    Screen::Title
+                        | Screen::PlayHub
+                        | Screen::QuickSetup
+                        | Screen::Career
+                        | Screen::DeckBuilder
+                        | Screen::Collection
+                        | Screen::Settings
+                ) && !self.settings_ui.confirm_reset_open
+                    && !self.career_ui.confirm_reset_open =>
+            {
+                self.toggle_free_mode();
                 return;
             }
             _ => {}
@@ -375,6 +465,7 @@ impl App {
                 let ev = self.career_ui.handle_action(
                     action,
                     &mut self.career,
+                    self.settings.free_mode,
                     &self.data,
                     self.settings.locale,
                 );
@@ -386,6 +477,8 @@ impl App {
                 let ev = self.deck_builder.handle_action(
                     action,
                     &mut self.career,
+                    &self.progress,
+                    self.settings.free_mode,
                     &self.data,
                     self.settings.locale,
                 );
@@ -394,11 +487,14 @@ impl App {
                 }
             }
             Screen::Collection => {
-                if self
+                if let Some(ev) = self
                     .collection
                     .handle_action(action, &self.career, &self.data)
                 {
-                    self.screen = self.sub_return_screen;
+                    match ev {
+                        CollectionEvent::ToggleFreeMode => self.toggle_free_mode(),
+                        CollectionEvent::Back => self.screen = self.sub_return_screen,
+                    }
                 }
             }
             Screen::PuzzlesLobby => {
@@ -483,6 +579,10 @@ impl App {
                 }
             }
             Screen::PlayHub => {
+                if self.screen_hits.mode_pill.is_some_and(|r| r.contains(pos)) {
+                    self.toggle_free_mode();
+                    return;
+                }
                 for &(r, tab) in &self.screen_hits.tab_rects {
                     if r.contains(pos) {
                         self.play_hub.category = tab;
@@ -520,6 +620,10 @@ impl App {
                 }
             }
             Screen::QuickSetup => {
+                if self.screen_hits.mode_pill.is_some_and(|r| r.contains(pos)) {
+                    self.toggle_free_mode();
+                    return;
+                }
                 if let Some(idx) = self
                     .screen_hits
                     .list_rects
@@ -549,6 +653,10 @@ impl App {
                     }
                     return;
                 }
+                if self.screen_hits.mode_pill.is_some_and(|r| r.contains(pos)) {
+                    self.toggle_free_mode();
+                    return;
+                }
                 if let Some(idx) = self
                     .screen_hits
                     .list_rects
@@ -557,9 +665,9 @@ impl App {
                 {
                     self.settings_ui.cursor = idx;
                     self.settings_ui.focus_buttons = false;
-                    if idx == 7 {
+                    if idx == 8 {
                         self.hot_reload_sprites();
-                    } else if idx == 8 {
+                    } else if idx == 9 {
                         self.settings_ui.confirm_reset_open = true;
                         self.settings_ui.confirm_reset_cursor = 0;
                     } else {
@@ -601,6 +709,7 @@ impl App {
                 let ev = self.career_ui.handle_click(
                     pos,
                     &mut self.career,
+                    self.settings.free_mode,
                     &self.data,
                     self.settings.locale,
                 );
@@ -612,6 +721,8 @@ impl App {
                 let ev = self.deck_builder.handle_click(
                     pos,
                     &mut self.career,
+                    &self.progress,
+                    self.settings.free_mode,
                     &self.data,
                     self.settings.locale,
                 );
@@ -620,8 +731,11 @@ impl App {
                 }
             }
             Screen::Collection => {
-                if self.collection.handle_click(pos) {
-                    self.screen = self.sub_return_screen;
+                if let Some(ev) = self.collection.handle_click(pos) {
+                    match ev {
+                        CollectionEvent::ToggleFreeMode => self.toggle_free_mode(),
+                        CollectionEvent::Back => self.screen = self.sub_return_screen,
+                    }
                 }
             }
             Screen::PuzzlesLobby => {
@@ -682,12 +796,21 @@ impl App {
     fn apply_career_event(&mut self, ev: CareerEvent) {
         match ev {
             CareerEvent::LaunchNpcMatch(npc_id) => self.launch_career_npc_match(&npc_id),
+            CareerEvent::LaunchFreeNpcMatch {
+                npc_id,
+                tournament_id,
+            } => self.launch_free_npc_match(&npc_id, tournament_id),
             CareerEvent::LaunchTournamentRound {
                 tournament_id,
                 npc_id,
             } => self.launch_tournament_match(tournament_id, &npc_id),
             CareerEvent::OpenDeckBuilder => {
-                self.deck_builder = DeckBuilderState::open(&self.career, &self.data);
+                self.deck_builder = DeckBuilderState::open(
+                    &self.career,
+                    &self.progress,
+                    self.settings.free_mode,
+                    &self.data,
+                );
                 self.sub_return_screen = Screen::Career;
                 self.screen = Screen::DeckBuilder;
             }
@@ -695,6 +818,7 @@ impl App {
                 self.sub_return_screen = Screen::Career;
                 self.screen = Screen::Collection;
             }
+            CareerEvent::ToggleFreeMode => self.toggle_free_mode(),
             CareerEvent::SaveCareer => {
                 let _ = self.storage.save_career(&self.career);
                 self.evaluate_career_achievements();
@@ -720,9 +844,15 @@ impl App {
 
     fn apply_deck_builder_event(&mut self, ev: DeckBuilderEvent) {
         match ev {
-            DeckBuilderEvent::Saved => {
+            DeckBuilderEvent::SavedCareer => {
                 let _ = self.storage.save_career(&self.career);
             }
+            DeckBuilderEvent::SaveFreeDeck(faction, deck) => {
+                self.progress.free_decks.insert(faction, deck);
+                self.active_free_faction = faction;
+                let _ = self.storage.save_progress(&self.progress);
+            }
+            DeckBuilderEvent::ToggleFreeMode => self.toggle_free_mode(),
             DeckBuilderEvent::Back => {
                 self.screen = self.sub_return_screen;
             }
@@ -829,7 +959,7 @@ impl App {
                 self.play_hub.cursor = 0;
                 self.play_hub.focus_buttons = false;
             }
-            InputAction::NextTab => {
+            InputAction::NextTab | InputAction::Inspect => {
                 self.play_hub.category = (self.play_hub.category + 1) % 3;
                 self.play_hub.cursor = 0;
                 self.play_hub.focus_buttons = false;
@@ -921,7 +1051,12 @@ impl App {
                 self.screen = Screen::Preview;
             }
             (2, 1) => {
-                self.deck_builder = DeckBuilderState::open(&self.career, &self.data);
+                self.deck_builder = DeckBuilderState::open(
+                    &self.career,
+                    &self.progress,
+                    self.settings.free_mode,
+                    &self.data,
+                );
                 self.sub_return_screen = Screen::PlayHub;
                 self.screen = Screen::DeckBuilder;
             }
@@ -1009,8 +1144,8 @@ impl App {
             }
             1 => {
                 let n = self
-                    .data
-                    .presets_for_faction(self.quick_setup.p1_faction())
+                    .quick_setup
+                    .deck_options(true, &self.data, &self.career, &self.progress)
                     .len()
                     .max(1);
                 self.quick_setup.p1_preset_idx = if forward {
@@ -1018,6 +1153,14 @@ impl App {
                 } else {
                     (self.quick_setup.p1_preset_idx + n - 1) % n
                 };
+                if let Some(lidx) = self.quick_setup.selected_deck_default_leader_idx(
+                    true,
+                    &self.data,
+                    &self.career,
+                    &self.progress,
+                ) {
+                    self.quick_setup.p1_leader_idx = lidx;
+                }
             }
             2 => {
                 let n = self
@@ -1040,38 +1183,68 @@ impl App {
                 };
             }
             4 => {
-                self.quick_setup.p2_faction_idx = if forward {
-                    (self.quick_setup.p2_faction_idx + 1) % f_len
+                if self.quick_setup.opponent == OpponentKind::ClassicNpc {
+                    let n = self.data.world.all_npcs().len().max(1);
+                    self.quick_setup.npc_idx = if forward {
+                        (self.quick_setup.npc_idx + 1) % n
+                    } else {
+                        (self.quick_setup.npc_idx + n - 1) % n
+                    };
                 } else {
-                    (self.quick_setup.p2_faction_idx + f_len - 1) % f_len
-                };
-                self.quick_setup.p2_preset_idx = 0;
-                self.quick_setup.p2_leader_idx = 0;
+                    self.quick_setup.p2_faction_idx = if forward {
+                        (self.quick_setup.p2_faction_idx + 1) % f_len
+                    } else {
+                        (self.quick_setup.p2_faction_idx + f_len - 1) % f_len
+                    };
+                    self.quick_setup.p2_preset_idx = 0;
+                    self.quick_setup.p2_leader_idx = 0;
+                }
             }
             5 => {
-                let n = self
-                    .data
-                    .presets_for_faction(self.quick_setup.p2_faction())
-                    .len()
-                    .max(1);
-                self.quick_setup.p2_preset_idx = if forward {
-                    (self.quick_setup.p2_preset_idx + 1) % n
+                if self.quick_setup.opponent == OpponentKind::ClassicNpc {
+                    self.quick_setup.step_npc_region(&self.data, forward);
                 } else {
-                    (self.quick_setup.p2_preset_idx + n - 1) % n
-                };
+                    let n = self
+                        .quick_setup
+                        .deck_options(false, &self.data, &self.career, &self.progress)
+                        .len()
+                        .max(1);
+                    self.quick_setup.p2_preset_idx = if forward {
+                        (self.quick_setup.p2_preset_idx + 1) % n
+                    } else {
+                        (self.quick_setup.p2_preset_idx + n - 1) % n
+                    };
+                    if let Some(lidx) = self.quick_setup.selected_deck_default_leader_idx(
+                        false,
+                        &self.data,
+                        &self.career,
+                        &self.progress,
+                    ) {
+                        self.quick_setup.p2_leader_idx = lidx;
+                    }
+                }
             }
             6 => {
-                let n = self
-                    .data
-                    .catalog
-                    .leaders_for_faction(self.quick_setup.p2_faction())
-                    .len()
-                    .max(1);
-                self.quick_setup.p2_leader_idx = if forward {
-                    (self.quick_setup.p2_leader_idx + 1) % n
+                if self.quick_setup.opponent == OpponentKind::ClassicNpc {
+                    let n = self.data.world.all_npcs().len().max(1);
+                    self.quick_setup.npc_idx = if forward {
+                        (self.quick_setup.npc_idx + 1) % n
+                    } else {
+                        (self.quick_setup.npc_idx + n - 1) % n
+                    };
                 } else {
-                    (self.quick_setup.p2_leader_idx + n - 1) % n
-                };
+                    let n = self
+                        .data
+                        .catalog
+                        .leaders_for_faction(self.quick_setup.p2_faction())
+                        .len()
+                        .max(1);
+                    self.quick_setup.p2_leader_idx = if forward {
+                        (self.quick_setup.p2_leader_idx + 1) % n
+                    } else {
+                        (self.quick_setup.p2_leader_idx + n - 1) % n
+                    };
+                }
             }
             7 => {
                 self.quick_setup.seed = if forward {
@@ -1113,14 +1286,58 @@ impl App {
         Ok(deck)
     }
 
+    fn resolve_free_player_deck(&self, forced_faction: Option<Faction>) -> DeckList {
+        let target_fac = forced_faction.unwrap_or(self.active_free_faction);
+        if let Some(deck) = self.progress.free_decks.get(&target_fac)
+            && DeckValidator::validate(deck, &self.data.catalog, None).is_ok()
+        {
+            return deck.clone();
+        }
+        if let Some(deck) = self.career.saved_decks.get(&target_fac)
+            && DeckValidator::validate(deck, &self.data.catalog, None).is_ok()
+        {
+            return deck.clone();
+        }
+        if let Some(&pi) = self.data.presets_for_faction(target_fac).first() {
+            return self.data.presets[pi].deck.clone();
+        }
+        self.data.starter_deck.clone()
+    }
+
     pub fn launch_quick_match(&mut self) {
-        let p1_deck = self.quick_setup.build_deck(true, &self.data);
-        let p2_deck = self.quick_setup.build_deck(false, &self.data);
-        match MatchSession::start(
+        let p1_deck = self
+            .quick_setup
+            .build_deck(true, &self.data, &self.career, &self.progress);
+        let (p2_deck, opp, opp_id) = if self.quick_setup.opponent == OpponentKind::ClassicNpc {
+            if let Some(npc) = self.quick_setup.selected_npc(&self.data).cloned() {
+                (
+                    npc.deck,
+                    OpponentKind::Ai(gwt_ai::AiDifficulty::from(npc.difficulty)),
+                    Some(npc.id),
+                )
+            } else {
+                (
+                    self.quick_setup
+                        .build_deck(false, &self.data, &self.career, &self.progress),
+                    OpponentKind::Ai(gwt_ai::AiDifficulty::Adept),
+                    None,
+                )
+            }
+        } else {
+            (
+                self.quick_setup
+                    .build_deck(false, &self.data, &self.career, &self.progress),
+                self.quick_setup.opponent,
+                None,
+            )
+        };
+        match MatchSession::start_with_context(
             [p1_deck, p2_deck],
             self.quick_setup.seed,
-            self.quick_setup.opponent,
+            opp,
             self.external_engine_p2.clone(),
+            MatchContext::QuickMatch,
+            opp_id,
             &self.data,
         ) {
             Ok(session) => {
@@ -1130,6 +1347,40 @@ impl App {
             }
             Err(err) => {
                 self.status_toast = Some(format!("Failed to start match: {err}"));
+            }
+        }
+    }
+
+    pub fn launch_free_npc_match(&mut self, npc_id: &str, tournament_id: Option<TournamentId>) {
+        let Some(npc) = self.data.world.npc(npc_id).cloned() else {
+            self.career_ui.notice = Some(format!("Unknown NPC: {npc_id}"));
+            return;
+        };
+        let forced = tournament_id
+            .and_then(|tid| self.data.world.tournament(tid))
+            .and_then(|t| t.forced_faction);
+        let p1_deck = self.resolve_free_player_deck(forced);
+        let seed = (crate::storage::timestamp() as u32) ^ 0xF3EE_2026;
+        let opp = OpponentKind::Ai(gwt_ai::AiDifficulty::from(npc.difficulty));
+        match MatchSession::start_with_context(
+            [p1_deck, npc.deck],
+            seed,
+            opp,
+            None,
+            MatchContext::FreeSparring {
+                npc_id: npc.id.clone(),
+                tournament_id,
+            },
+            Some(npc.id),
+            &self.data,
+        ) {
+            Ok(session) => {
+                self.active_match = Some(session);
+                self.match_return_screen = Screen::Career;
+                self.screen = Screen::Match;
+            }
+            Err(err) => {
+                self.career_ui.notice = Some(format!("Free match launch failed: {err}"));
             }
         }
     }
@@ -1383,6 +1634,18 @@ impl App {
                     save_progress = !unlocked.is_empty();
                 }
             }
+            MatchSettlement::FreeSparring => {
+                banner_parts.push(
+                    pick4(
+                        locale,
+                        "[自由切磋 · 不计生涯解锁/克朗/成就]",
+                        "[自由切磋 · 不計生涯解鎖/克朗/成就]",
+                        "[Free Sparring · Career & Achievements Untouched]",
+                        "[フリー対戦 · キャリア・実績未反映]",
+                    )
+                    .to_string(),
+                );
+            }
             MatchSettlement::Daily {
                 date_key,
                 score,
@@ -1535,6 +1798,7 @@ impl App {
                         self.settings = SettingsRecord::default();
                         self.career = self.data.build_starter_career(2026);
                         self.progress = ProgressRecord::default();
+                        self.active_free_faction = self.career.active_faction;
                         self.saved_replay_count = 0;
                         let _ = self.storage.save_settings(&self.settings);
                         self.status_toast = Some(
@@ -1575,13 +1839,13 @@ impl App {
                 }
             }
             InputAction::MoveLeft if !self.settings_ui.focus_buttons => {
-                if self.settings_ui.cursor <= 6 {
+                if self.settings_ui.cursor <= 7 {
                     apply_settings_delta(&mut self.settings, self.settings_ui.cursor, false);
                     let _ = self.storage.save_settings(&self.settings);
                 }
             }
             InputAction::MoveRight if !self.settings_ui.focus_buttons => {
-                if self.settings_ui.cursor <= 6 {
+                if self.settings_ui.cursor <= 7 {
                     apply_settings_delta(&mut self.settings, self.settings_ui.cursor, true);
                     let _ = self.storage.save_settings(&self.settings);
                 }
@@ -1590,9 +1854,9 @@ impl App {
                 if self.settings_ui.focus_buttons {
                     let _ = self.storage.save_settings(&self.settings);
                     self.screen = Screen::Title;
-                } else if self.settings_ui.cursor == 7 {
-                    self.hot_reload_sprites();
                 } else if self.settings_ui.cursor == 8 {
+                    self.hot_reload_sprites();
+                } else if self.settings_ui.cursor == 9 {
                     self.settings_ui.confirm_reset_open = true;
                     self.settings_ui.confirm_reset_cursor = 0;
                 } else {
@@ -1638,6 +1902,12 @@ impl App {
                 match ctx {
                     Some(MatchContext::CareerNpc { npc_id }) => {
                         self.launch_career_npc_match(&npc_id);
+                    }
+                    Some(MatchContext::FreeSparring {
+                        npc_id,
+                        tournament_id,
+                    }) => {
+                        self.launch_free_npc_match(&npc_id, tournament_id);
                     }
                     Some(MatchContext::Daily { .. }) => {
                         let date = self.daily_lobby.selected_date();
@@ -1768,6 +2038,7 @@ impl App {
                     &self.data,
                     &self.sprites,
                     self.settings.locale,
+                    self.settings.free_mode,
                     graphics_mode,
                     self.career.crowns,
                     self.career.defeated_npcs.len(),
@@ -1782,6 +2053,9 @@ impl App {
                     frame,
                     area,
                     &self.quick_setup,
+                    &self.career,
+                    &self.progress,
+                    self.settings.free_mode,
                     &self.data,
                     &self.sprites,
                     self.settings.locale,
@@ -1835,6 +2109,9 @@ impl App {
                     frame,
                     area,
                     &self.career,
+                    &self.progress,
+                    self.active_free_faction,
+                    self.settings.free_mode,
                     &self.data,
                     &self.sprites,
                     self.settings.locale,
@@ -1848,6 +2125,7 @@ impl App {
                     frame,
                     area,
                     &self.career,
+                    self.settings.free_mode,
                     &self.data,
                     &self.sprites,
                     self.settings.locale,
@@ -1861,6 +2139,7 @@ impl App {
                     frame,
                     area,
                     &self.career,
+                    self.settings.free_mode,
                     &self.data,
                     &self.sprites,
                     self.settings.locale,

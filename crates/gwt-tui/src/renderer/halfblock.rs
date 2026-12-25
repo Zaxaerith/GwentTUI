@@ -56,33 +56,24 @@ impl GraphicsMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpriteBackdrop {
     Faction(Faction),
-    Solid(Color),
+    /// Clamps out-of-bounds pixels to the nearest sprite border pixel, falling back
+    /// to the provided color only when the border pixel itself is transparent.
+    EdgeClamp(Color),
 }
 
 impl SpriteBackdrop {
     pub fn sample_color(self, py: usize, total_px_h: usize, theme: &ThemePalette) -> Color {
         match self {
             Self::Faction(f) => theme.faction_gradient(f).sample_color(py, total_px_h),
-            Self::Solid(c) => c,
+            Self::EdgeClamp(c) => c,
         }
     }
 
     pub const fn dark_backing(self, theme: &ThemePalette) -> Color {
         match self {
             Self::Faction(f) => theme.faction_dark(f),
-            Self::Solid(c) => c,
+            Self::EdgeClamp(c) => c,
         }
-    }
-}
-
-/// Samples the edge color (top-left pixel) of a sprite's highest grid — ideal for seamless
-/// ocean letterbox fill around the redrawn Continent sea chart (`#1B3244`).
-pub fn sample_edge_color(sprite: &Sprite, fallback: Color) -> Color {
-    let grid = sprite.highest_grid();
-    if let Some(Some(Rgb(r, g, b))) = grid.pixels.first().copied() {
-        Color::Rgb(r, g, b)
-    } else {
-        fallback
     }
 }
 
@@ -219,7 +210,19 @@ pub fn render_grid_halfblock_cropped(
     let pad_y = (area_px_h - draw_px_h) / 2;
 
     let sample_px = |px: usize, py: usize| -> Color {
-        if px < pad_x || px >= pad_x + draw_px_w || py < pad_y || py >= pad_y + draw_px_h {
+        let in_bounds =
+            px >= pad_x && px < pad_x + draw_px_w && py >= pad_y && py < pad_y + draw_px_h;
+        if !in_bounds {
+            if let SpriteBackdrop::EdgeClamp(fallback) = backdrop {
+                let cpx = px.clamp(pad_x, pad_x + draw_px_w - 1);
+                let cpy = py.clamp(pad_y, pad_y + draw_px_h - 1);
+                let sx = (crop_x + (cpx - pad_x) * crop_w / draw_px_w).min(grid.width - 1);
+                let sy = (crop_y + (cpy - pad_y) * crop_h / draw_px_h).min(grid.height - 1);
+                return match grid.pixels[sy * grid.width + sx] {
+                    Some(Rgb(r, g, b)) => Color::Rgb(r, g, b),
+                    None => fallback,
+                };
+            }
             return backdrop.sample_color(py, area_px_h, theme);
         }
         let sx = (crop_x + (px - pad_x) * crop_w / draw_px_w).min(grid.width - 1);

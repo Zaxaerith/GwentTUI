@@ -130,7 +130,7 @@ impl PreviewStage {
                 self.selected = 0;
                 self.scroll = 0;
             }
-            InputAction::NextTab => {
+            InputAction::NextTab | InputAction::Inspect => {
                 self.category_idx = (self.category_idx + 1) % GalleryCategory::ALL.len();
                 self.selected = 0;
                 self.scroll = 0;
@@ -146,8 +146,8 @@ impl PreviewStage {
                 }
             }
             InputAction::MoveDown => {
-                if !self.focus_buttons && len > 0 {
-                    if self.selected + 1 < len {
+                if !self.focus_buttons {
+                    if len > 0 && self.selected + 1 < len {
                         self.selected += 1;
                     } else {
                         self.focus_buttons = true;
@@ -410,15 +410,24 @@ impl PreviewStage {
                 .split(preview_inner);
 
             if graphics_mode == GraphicsMode::Halfblock {
-                let canvas_w = right_split[0].width.min(36);
-                let canvas_h = right_split[0].height.min(20);
-                let cx = right_split[0].x + right_split[0].width.saturating_sub(canvas_w) / 2;
-                let cy = right_split[0].y + right_split[0].height.saturating_sub(canvas_h) / 2;
+                let is_map = key.starts_with("maps/");
+                let (canvas_rect, backdrop) = if is_map {
+                    (right_split[0], SpriteBackdrop::EdgeClamp(theme.board_mat))
+                } else {
+                    let canvas_w = right_split[0].width.min(36);
+                    let canvas_h = right_split[0].height.min(20);
+                    let cx = right_split[0].x + right_split[0].width.saturating_sub(canvas_w) / 2;
+                    let cy = right_split[0].y + right_split[0].height.saturating_sub(canvas_h) / 2;
+                    (
+                        Rect::new(cx, cy, canvas_w, canvas_h),
+                        SpriteBackdrop::Faction(faction),
+                    )
+                };
                 render_sprite_halfblock(
                     frame.buffer_mut(),
-                    Rect::new(cx, cy, canvas_w, canvas_h),
+                    canvas_rect,
                     sp,
-                    SpriteBackdrop::Faction(faction),
+                    backdrop,
                     theme,
                     false,
                 );

@@ -1367,7 +1367,13 @@ fn render_hand_bar(
 
     let slot_w = if inner.width >= 120 { 16u16 } else { 13u16 };
     let visible = ((inner.width + 1) / (slot_w + 1)).max(1) as usize;
-    let scroll = ctx.hand_scroll.min(hand.len().saturating_sub(visible));
+    let mut scroll = ctx.hand_scroll.min(hand.len().saturating_sub(visible));
+    let clamped_cursor = ctx.hand_cursor.min(hand.len().saturating_sub(1));
+    if clamped_cursor < scroll {
+        scroll = clamped_cursor;
+    } else if clamped_cursor >= scroll + visible {
+        scroll = (clamped_cursor + 1).saturating_sub(visible);
+    }
 
     let mut x = inner.x;
     for (vis_idx, inst) in hand.iter().enumerate().skip(scroll).take(visible) {

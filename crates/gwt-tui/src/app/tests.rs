@@ -12,10 +12,11 @@
 //! - Headless zero-panic & zero-banned-symbol render smoke across all 15 screens & match modes
 
 use super::*;
-use crate::app::career::CareerTab;
+use crate::app::career::{CareerTab, compute_map_layout, compute_map_pin_and_tag};
 use crate::app::match_play::MatchSubModal;
 use crate::app::modes::{WorkshopState, civil_from_days};
 use crate::app::replays::ActiveReplayView;
+use crate::app::screens::QuickDeckChoice;
 use crate::data::{Data, Locale};
 use crate::gwi_client::parse_command_line;
 use crate::input::PassConfirmMode;
@@ -382,14 +383,16 @@ fn render_checked(terminal: &mut Terminal<TestBackend>, app: &mut App, label: &s
     );
     let mut text = String::new();
     for row in buf.content().chunks(usize::from(w)) {
+        let mut skip_cols = 0usize;
         for (x, cell) in row.iter().enumerate() {
             let symbol = cell.symbol();
             assert!(
                 symbol.chars().all(is_safe_ui_char),
                 "unsafe {symbol:?} in {context}"
             );
+            let sym_w = symbol.width();
             assert!(
-                symbol.width() <= usize::from(w) - x,
+                sym_w <= usize::from(w) - x,
                 "cell overflows row in {context}"
             );
             if symbol == "▀" {
@@ -402,7 +405,14 @@ fn render_checked(terminal: &mut Terminal<TestBackend>, app: &mut App, label: &s
                     "halfblock has an unpainted pixel in {context}"
                 );
             }
-            text.push_str(symbol);
+            if skip_cols > 0 {
+                skip_cols -= 1;
+            } else {
+                text.push_str(symbol);
+                if sym_w > 1 {
+                    skip_cols = sym_w - 1;
+                }
+            }
         }
         text.push('\n');
     }
@@ -855,19 +865,15 @@ fn halfblock_padding_and_panel_titles_stay_inside_their_regions() {
     let sprite = Sprite::parse(PIXEL_FIXTURE).expect("parse pixel fixture");
     let area = Rect::new(0, 0, 9, 3);
     let mut buf = Buffer::empty(area);
-    let sea = Color::Rgb(27, 50, 68);
-    render_sprite_halfblock(
-        &mut buf,
-        area,
-        &sprite,
-        SpriteBackdrop::Solid(sea),
-        &theme,
-        false,
-    );
+    let backdrop = SpriteBackdrop::Faction(Faction::NorthernRealms);
+    render_sprite_halfblock(&mut buf, area, &sprite, backdrop, &theme, false);
+    let total_px_h = usize::from(area.height) * 2;
     for y in 0..area.height {
+        let top = backdrop.sample_color(usize::from(y) * 2, total_px_h, &theme);
+        let bot = backdrop.sample_color(usize::from(y) * 2 + 1, total_px_h, &theme);
         for x in [0, area.width - 1] {
             let cell = &buf[(x, y)];
-            assert_eq!((cell.symbol(), cell.fg, cell.bg), ("▀", sea, sea));
+            assert_eq!((cell.symbol(), cell.fg, cell.bg), ("▀", top, bot));
         }
     }
     let center = &buf[(area.width / 2, area.height / 2)];
@@ -1035,4 +1041,542 @@ fn unfocused_list_item_first_click_focuses_and_second_click_activates() {
 
     app.handle_mouse(mouse_at(click, p1_row));
     assert_eq!(app.screen, Screen::Match);
+}
+
+#[test]
+fn halfblock_edge_clamp_extends_border_pixels_without_solid_blue_bars() {
+    const WEST_SEA_EAST_LAND: &str = "format: px3\nsource: original-gwt\n---palette---\nA=#1B3244\nB=#C8B280\n---2x2---\nAB\nAB\n";
+    let theme = ThemeId::TavernOak.palette();
+    let sprite = Sprite::parse(WEST_SEA_EAST_LAND).expect("parse west-sea east-land fixture");
+    let area = Rect::new(0, 0, 6, 5);
+    let mut buf = Buffer::empty(area);
+    render_sprite_halfblock(
+        &mut buf,
+        area,
+        &sprite,
+        SpriteBackdrop::EdgeClamp(theme.board_mat),
+        &theme,
+        false,
+    );
+    let sea = Color::Rgb(0x1B, 0x32, 0x44);
+    let land = Color::Rgb(0xC8, 0xB2, 0x80);
+    for y in [0u16, 4u16] {
+        let west = &buf[(0, y)];
+        assert_eq!((west.symbol(), west.fg, west.bg), ("▀", sea, sea));
+        let east = &buf[(5, y)];
+        assert_eq!((east.symbol(), east.fg, east.bg), ("▀", land, land));
+    }
+}
+
+#[test]
+fn continent_map_layout_and_region_anchors_stay_inside_frame_across_locales() {
+    let data = Data::load(None).expect("load data");
+    let sprites = Sprites::load(None, false).expect("load sprites");
+    let map_sp = sprites.continent_map();
+    assert!(map_sp.is_some(), "continent_map.px must be embedded");
+
+    let cases = [
+        (Rect::new(1, 4, 71, 40), GraphicsMode::Halfblock),
+        (Rect::new(1, 4, 53, 32), GraphicsMode::Halfblock),
+        (Rect::new(1, 4, 42, 20), GraphicsMode::Halfblock),
+        (Rect::new(1, 4, 80, 20), GraphicsMode::Halfblock),
+        (Rect::new(1, 4, 34, 16), GraphicsMode::TextOnly),
+    ];
+
+    for (inner, mode) in cases {
+        let (frame_rect, drawn_rect, bottom_rect) = compute_map_layout(inner, map_sp, mode);
+        assert!(frame_rect.x >= inner.x);
+        assert!(frame_rect.right() <= inner.right());
+        assert_eq!(frame_rect.y, inner.y);
+        assert!(frame_rect.bottom() <= inner.bottom());
+        assert_eq!(drawn_rect.x, frame_rect.x + 1);
+        assert_eq!(drawn_rect.y, frame_rect.y + 1);
+        assert_eq!(drawn_rect.right() + 1, frame_rect.right());
+        assert_eq!(drawn_rect.bottom() + 1, frame_rect.bottom());
+        assert_eq!(bottom_rect.y, frame_rect.bottom());
+        assert!(bottom_rect.height >= 7);
+
+        for locale in Locale::ALL {
+            for reg in &data.world.regions {
+                let tag = format!(" {} ", data.tr(locale, &reg.name_key));
+                let (ax, ay, tag_rect) =
+                    compute_map_pin_and_tag(drawn_rect, reg.anchor.x, reg.anchor.y, &tag);
+                assert!(
+                    ax >= drawn_rect.x && ax < drawn_rect.right(),
+                    "pin x={ax} outside {drawn_rect:?} for {}",
+                    reg.id
+                );
+                assert!(
+                    ay >= drawn_rect.y && ay < drawn_rect.bottom(),
+                    "pin y={ay} outside {drawn_rect:?} for {}",
+                    reg.id
+                );
+                let tr = tag_rect.expect("region tag rect");
+                assert!(
+                    tr.x >= drawn_rect.x && tr.right() <= drawn_rect.right(),
+                    "tag {tr:?} overflows horizontally for {} ({locale:?}) in {drawn_rect:?}",
+                    reg.id
+                );
+                assert!(
+                    tr.y >= drawn_rect.y && tr.bottom() <= drawn_rect.bottom(),
+                    "tag {tr:?} overflows vertically for {} ({locale:?}) in {drawn_rect:?}",
+                    reg.id
+                );
+                if tag.width() <= usize::from(drawn_rect.width) {
+                    assert_eq!(
+                        usize::from(tr.width),
+                        tag.width(),
+                        "tag width truncated for {} ({locale:?})",
+                        reg.id
+                    );
+                }
+            }
+        }
+    }
+
+    let dir = TestDir::new("gwt_test_toussaint_pin");
+    let mut app = test_app(&dir);
+    app.screen = Screen::Career;
+    app.career_ui.region_idx = data
+        .world
+        .regions
+        .iter()
+        .position(|r| r.id == "toussaint")
+        .expect("toussaint region");
+    let mut terminal = Terminal::new(TestBackend::new(160, 48)).expect("terminal");
+    for locale in Locale::ALL {
+        app.settings.locale = locale;
+        let text = render_checked(&mut terminal, &mut app, "Career Toussaint focus");
+        let expected = data.tr(locale, "region.toussaint.name");
+        assert!(
+            text.contains(expected),
+            "Toussaint label {expected:?} clipped in {locale:?}"
+        );
+        let tag_rect = app
+            .career_ui
+            .hits
+            .map_pin_rects
+            .iter()
+            .rev()
+            .find(|&&(_, idx)| idx == app.career_ui.region_idx)
+            .map(|&(r, _)| r)
+            .expect("toussaint floating tag hit rect");
+        let buf = terminal.backend().buffer();
+        let mut tag_rendered = String::new();
+        let mut x = tag_rect.x;
+        while x < tag_rect.right() {
+            let sym = buf[(x, tag_rect.y)].symbol();
+            tag_rendered.push_str(sym);
+            x += (sym.width() as u16).max(1);
+        }
+        assert_eq!(
+            tag_rendered.trim(),
+            expected,
+            "Toussaint map tag {tag_rendered:?} clipped in {locale:?}"
+        );
+    }
+}
+
+#[test]
+fn settings_all_ten_rows_visible_and_clickable_at_80x24() {
+    let dir = TestDir::new("gwt_test_settings_l0");
+    let mut app = test_app(&dir);
+    app.screen = Screen::Settings;
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("terminal");
+    render_checked(&mut terminal, &mut app, "Settings L0 80x24");
+    assert_eq!(
+        app.screen_hits.list_rects.len(),
+        crate::app::screens::SettingsState::ROW_COUNT
+    );
+    let free_row = app.screen_hits.list_rects[7].0;
+    app.handle_mouse(mouse_at(MouseEventKind::Down(MouseButton::Left), free_row));
+    assert!(app.settings.free_mode);
+    let reset_row = app.screen_hits.list_rects[crate::app::screens::SettingsState::ROW_COUNT - 1].0;
+    app.handle_mouse(mouse_at(MouseEventKind::Down(MouseButton::Left), reset_row));
+    assert!(app.settings_ui.confirm_reset_open);
+}
+
+#[test]
+fn match_pending_esc_opens_pause_pass_hold_resets_and_workshop_import_blocks_clicks() {
+    let dir = TestDir::new("gwt_test_input_safety");
+    let mut app = test_app(&dir);
+
+    let mut puzzle = app.data.puzzles[0].clone();
+    let side = puzzle.player_side;
+    let agile = fixture_card(&mut puzzle.initial_state, &app.data, "dol_blathanna_scout");
+    puzzle.initial_state.pending_stack = vec![PendingEffect::ChooseAgileRow {
+        side,
+        card: agile,
+        trigger_abilities: true,
+        end_turn_on_complete: true,
+    }];
+    app.launch_puzzle(puzzle, false, Screen::PuzzlesLobby);
+    app.handle_action(InputAction::Cancel);
+    assert_eq!(
+        app.active_match.as_ref().expect("match").sub_modal,
+        MatchSubModal::Pause
+    );
+
+    app.launch_puzzle(app.data.puzzles[0].clone(), false, Screen::PuzzlesLobby);
+    app.handle_key_event(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
+    app.tick(Duration::from_millis(200), false);
+    assert!(app.active_match.as_ref().expect("match").pass_hold.held_ms > 0);
+    app.on_focus_lost();
+    assert_eq!(
+        app.active_match.as_ref().expect("match").pass_hold.held_ms,
+        0
+    );
+
+    app.screen = Screen::Workshop;
+    let mut terminal = Terminal::new(TestBackend::new(120, 40)).expect("terminal");
+    render_checked(&mut terminal, &mut app, "Workshop normal");
+    let title_before = app.workshop.title.clone();
+    let first_row = app.workshop.hits.param_rows[0].0;
+    app.workshop.import_mode = true;
+    app.handle_mouse(mouse_at(MouseEventKind::Down(MouseButton::Left), first_row));
+    assert_eq!(app.workshop.title, title_before);
+    assert!(app.workshop.import_mode);
+    app.handle_action(InputAction::Cancel);
+    assert!(!app.workshop.import_mode);
+}
+
+#[test]
+fn free_mode_persistence_and_legacy_save_backward_compatibility() {
+    let dir = TestDir::new("gwt_test_free_legacy");
+    // Legacy v1.0.0 settings.json without `free_mode` & progress.v1.json without `free_decks`
+    fs::write(
+        dir.0.join("settings.json"),
+        r#"{"locale":"en","theme":"tavern-oak","graphics_mode":"halfblock","anim_speed":"normal","pass_confirm_mode":"both"}"#,
+    )
+    .expect("write legacy settings");
+    fs::write(
+        dir.0.join("progress.v1.json"),
+        r#"{"schema_version":1,"solved_puzzles":[],"completed_tutorials":[],"daily_scores":{},"workshop_puzzles":[]}"#,
+    )
+    .expect("write legacy progress");
+
+    let storage = dir.storage();
+    let (settings, swarn) = storage.load_settings();
+    assert!(swarn.is_none(), "legacy settings must load without warning");
+    assert!(!settings.free_mode);
+    let (progress, pwarn) = storage.load_progress();
+    assert!(pwarn.is_none(), "legacy progress must load without warning");
+    assert!(progress.free_decks.is_empty());
+
+    let mut app = App::new(
+        Data::load(None).expect("load data"),
+        Sprites::load(None, true).expect("load sprites"),
+        storage,
+        settings,
+        None,
+        false,
+    );
+    app.screen = Screen::PlayHub;
+    app.handle_action(InputAction::ToggleFilter);
+    assert!(app.settings.free_mode);
+    assert!(app.storage.load_settings().0.free_mode);
+
+    let mut terminal = Terminal::new(TestBackend::new(124, 40)).expect("terminal");
+    render_checked(&mut terminal, &mut app, "PlayHub Free Mode pill");
+    let pill = app.screen_hits.mode_pill.expect("clickable mode pill");
+    app.handle_mouse(mouse_at(MouseEventKind::Down(MouseButton::Left), pill));
+    assert!(!app.settings.free_mode);
+    assert!(!app.storage.load_settings().0.free_mode);
+}
+
+#[test]
+fn free_mode_deck_builder_opens_all_185_cards_and_22_leaders_without_polluting_career() {
+    let dir = TestDir::new("gwt_test_free_builder");
+    let mut app = test_app(&dir);
+    app.settings.free_mode = true;
+    app.deck_builder = DeckBuilderState::open(&app.career, &app.progress, true, &app.data);
+    app.screen = Screen::DeckBuilder;
+
+    let mut total_reachable_leaders = 0usize;
+    for (idx, &fac) in Faction::PLAYABLE.iter().enumerate() {
+        app.deck_builder.faction_idx = idx;
+        app.deck_builder
+            .sync_for_mode(&app.career, &app.progress, true, &app.data);
+        let expected_leader_count = app.data.catalog.leaders_for_faction(fac).len();
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..expected_leader_count {
+            seen.insert(app.deck_builder.draft.leader);
+            app.handle_action(InputAction::UseLeader);
+        }
+        assert_eq!(
+            seen.len(),
+            expected_leader_count,
+            "all leaders for {fac:?} must be selectable in Free Mode"
+        );
+        total_reachable_leaders += seen.len();
+
+        // Every deckable card of this faction + Neutral must be available up to max_copies
+        let pool = app
+            .deck_builder
+            .available_pool(&app.career, true, &app.data);
+        let mut counts = std::collections::BTreeMap::<gwt_core::CardDefId, usize>::new();
+        for &cid in &app.deck_builder.draft.cards {
+            *counts.entry(cid).or_insert(0) += 1;
+        }
+        for &(cid, avail, _) in &pool {
+            *counts.entry(cid).or_insert(0) += avail;
+        }
+        for def in app.data.catalog.cards() {
+            if def.deckable
+                && !def.is_leader()
+                && !def.is_token()
+                && (def.faction == fac || def.faction == Faction::Neutral)
+            {
+                assert_eq!(
+                    counts.get(&def.id).copied().unwrap_or(0),
+                    usize::from(def.max_copies),
+                    "Free Mode pool must grant full max_copies for {}",
+                    def.slug
+                );
+            }
+        }
+    }
+    assert_eq!(total_reachable_leaders, 22);
+
+    // Save a Skellige free deck (starter career owns zero Skellige cards!)
+    let sk_idx = Faction::PLAYABLE
+        .iter()
+        .position(|&f| f == Faction::Skellige)
+        .expect("skellige index");
+    app.deck_builder.faction_idx = sk_idx;
+    app.deck_builder
+        .sync_for_mode(&app.career, &app.progress, true, &app.data);
+    app.deck_builder.focus_buttons = true;
+    app.deck_builder.button_cursor = 0;
+    app.handle_action(InputAction::Confirm);
+
+    assert!(app.progress.free_decks.contains_key(&Faction::Skellige));
+    assert!(
+        app.storage
+            .load_progress()
+            .0
+            .free_decks
+            .contains_key(&Faction::Skellige)
+    );
+    assert!(!app.career.saved_decks.contains_key(&Faction::Skellige));
+    assert!(
+        !app.storage.has_career_save(),
+        "saving a free deck must never touch career.v1.json"
+    );
+}
+
+#[test]
+fn free_mode_quick_setup_custom_decks_and_all_72_classic_npcs() {
+    let dir = TestDir::new("gwt_test_quick_free_npc");
+    let mut app = test_app(&dir);
+    app.settings.free_mode = true;
+
+    // Register a custom Free Skellige deck
+    let sk_preset_idx = app.data.presets_for_faction(Faction::Skellige)[0];
+    let mut custom_sk = app.data.presets[sk_preset_idx].deck.clone();
+    let sk_leaders = app.data.catalog.leaders_for_faction(Faction::Skellige);
+    custom_sk.leader = sk_leaders.last().expect("skellige leader").id;
+    app.progress
+        .free_decks
+        .insert(Faction::Skellige, custom_sk.clone());
+
+    let sk_fac_idx = Faction::PLAYABLE
+        .iter()
+        .position(|&f| f == Faction::Skellige)
+        .expect("skellige faction idx");
+    app.quick_setup.p1_faction_idx = sk_fac_idx;
+    let opts = app
+        .quick_setup
+        .deck_options(true, &app.data, &app.career, &app.progress);
+    let free_pos = opts
+        .iter()
+        .position(|&c| c == QuickDeckChoice::FreeDeck)
+        .expect("FreeDeck option present");
+    app.quick_setup.p1_preset_idx = free_pos;
+    if let Some(lidx) = app.quick_setup.selected_deck_default_leader_idx(
+        true,
+        &app.data,
+        &app.career,
+        &app.progress,
+    ) {
+        app.quick_setup.p1_leader_idx = lidx;
+    }
+    let built = app
+        .quick_setup
+        .build_deck(true, &app.data, &app.career, &app.progress);
+    assert_eq!(built.leader, custom_sk.leader);
+    assert_eq!(built.cards, custom_sk.cards);
+
+    // Classic NPC sparring dynamically traverses all 72 NPCs with zero hardcoded IDs
+    let all_npcs = app.data.world.all_npcs();
+    assert_eq!(all_npcs.len(), 72);
+    app.quick_setup.opponent = OpponentKind::ClassicNpc;
+    for (i, npc) in all_npcs.iter().enumerate() {
+        app.quick_setup.npc_idx = i;
+        assert_eq!(
+            app.quick_setup.selected_npc(&app.data).map(|n| &n.id),
+            Some(&npc.id)
+        );
+    }
+    app.quick_setup.npc_idx = 0;
+    app.quick_setup.step_npc_region(&app.data, true);
+    assert!(app.quick_setup.npc_idx > 0);
+
+    let chosen_npc_leader = app
+        .quick_setup
+        .selected_npc(&app.data)
+        .expect("npc")
+        .deck
+        .leader;
+    app.launch_quick_match();
+    assert_eq!(app.screen, Screen::Match);
+    assert_eq!(
+        app.active_match
+            .as_ref()
+            .expect("match")
+            .state()
+            .player(Side::P2)
+            .leader,
+        chosen_npc_leader
+    );
+}
+
+#[test]
+fn free_mode_career_unlocks_all_regions_and_win_never_pollutes_career_save() {
+    let dir = TestDir::new("gwt_test_free_career_purity");
+    let mut app = test_app(&dir);
+    app.settings.free_mode = true;
+    app.career.crowns = 0;
+
+    let career_before = app.career.clone();
+    let achievements_before = app.progress.achievements.clone();
+
+    // Last region is locked in fresh starter career, yet directly playable in Free Mode
+    let last_reg_idx = app.data.world.regions.len() - 1;
+    let last_reg_id = app.data.world.regions[last_reg_idx].id.clone();
+    assert!(!app.career.is_region_unlocked(&last_reg_id, &app.data.world));
+
+    app.screen = Screen::Career;
+    app.career_ui.tab_idx = 0;
+    app.career_ui.region_idx = last_reg_idx;
+    app.career_ui.list_cursor = 0;
+    app.handle_action(InputAction::Confirm);
+    assert_eq!(app.screen, Screen::Match);
+    assert!(matches!(
+        app.active_match.as_ref().map(|s| &s.context),
+        Some(MatchContext::FreeSparring { .. })
+    ));
+
+    // Drive Free Sparring match to completion (pass/finish pending) and settle
+    for _ in 0..40 {
+        let done = app.active_match.as_ref().is_none_or(|s| s.is_finished());
+        if done {
+            break;
+        }
+        let next_action = {
+            let session = app.active_match.as_ref().expect("active match");
+            let legal = session.state().legal_actions(&app.data.catalog);
+            legal
+                .iter()
+                .copied()
+                .find(|a| {
+                    matches!(
+                        a,
+                        gwt_core::PlayerAction::FinishMulligan
+                            | gwt_core::PlayerAction::Pass
+                            | gwt_core::PlayerAction::ChooseFirstTurn { .. }
+                            | gwt_core::PlayerAction::Acknowledge
+                    )
+                })
+                .unwrap_or(legal[0])
+        };
+        if let Some(session) = &mut app.active_match {
+            session.submit_action(
+                next_action,
+                crate::input::AnimSpeed::Instant,
+                &app.data,
+                Locale::En,
+            );
+        }
+    }
+    assert!(app.active_match.as_ref().expect("match").is_finished());
+    app.tick(Duration::from_millis(33), false);
+
+    assert_eq!(app.career, career_before);
+    assert_eq!(app.progress.achievements, achievements_before);
+    assert!(!app.storage.has_career_save());
+    assert!(
+        app.active_match
+            .as_ref()
+            .and_then(|s| s.settlement_banner.as_deref())
+            .is_some_and(|b| b.contains("Free Sparring"))
+    );
+
+    // Beauclair Skellige-only tournament launches freely with 0 crowns & 0 career Skellige cards
+    app.screen = Screen::Career;
+    app.career_ui.tab_idx = 3;
+    app.career_ui.tournament_idx = app
+        .data
+        .world
+        .tournaments
+        .iter()
+        .position(|t| t.forced_faction == Some(Faction::Skellige))
+        .expect("Skellige-restricted tournament");
+    app.handle_action(InputAction::Confirm);
+    assert_eq!(app.screen, Screen::Match);
+    assert_eq!(
+        app.active_match
+            .as_ref()
+            .expect("beauclair free match")
+            .state()
+            .player(Side::P1)
+            .faction,
+        Faction::Skellige
+    );
+    assert_eq!(app.career, career_before);
+    assert!(!app.storage.has_career_save());
+}
+
+#[test]
+fn free_mode_headless_render_matrix_zero_panics_and_zero_banned_symbols() {
+    let dir = TestDir::new("gwt_test_free_render");
+    let mut app = test_app(&dir);
+    app.settings.free_mode = true;
+    app.deck_builder = DeckBuilderState::open(&app.career, &app.progress, true, &app.data);
+
+    let first_npc = app.data.world.all_npcs()[0].id.clone();
+    app.launch_free_npc_match(&first_npc, None);
+    assert_eq!(app.screen, Screen::Match);
+
+    for (w, h) in [(160, 48), (120, 40), (96, 28), (80, 24)] {
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("terminal");
+        for locale in Locale::ALL {
+            app.settings.locale = locale;
+            app.screen = Screen::PlayHub;
+            render_checked(&mut terminal, &mut app, "Free PlayHub");
+
+            app.screen = Screen::QuickSetup;
+            app.quick_setup.opponent = OpponentKind::ClassicNpc;
+            app.quick_setup.cursor = 4;
+            render_checked(&mut terminal, &mut app, "Free QuickSetup ClassicNpc");
+
+            app.screen = Screen::Settings;
+            render_checked(&mut terminal, &mut app, "Free Settings");
+
+            app.screen = Screen::Career;
+            for idx in 0..CareerTab::ALL.len() {
+                app.career_ui.tab_idx = idx;
+                render_checked(&mut terminal, &mut app, &format!("Free Career tab {idx}"));
+            }
+
+            app.screen = Screen::DeckBuilder;
+            render_checked(&mut terminal, &mut app, "Free DeckBuilder");
+
+            app.screen = Screen::Collection;
+            render_checked(&mut terminal, &mut app, "Free Collection");
+
+            app.screen = Screen::Match;
+            render_checked(&mut terminal, &mut app, "Free Sparring Match");
+        }
+    }
 }

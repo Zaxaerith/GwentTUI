@@ -75,6 +75,10 @@ pub enum MatchContext {
     CareerTournament {
         tournament_id: TournamentId,
     },
+    FreeSparring {
+        npc_id: String,
+        tournament_id: Option<TournamentId>,
+    },
     Daily {
         date_key: String,
     },
@@ -102,6 +106,7 @@ pub enum MatchSettlement {
         won: bool,
         events: Vec<MatchEvent>,
     },
+    FreeSparring,
     Daily {
         date_key: String,
         score: DailyScore,
@@ -148,6 +153,7 @@ pub struct MatchSession {
     pub row_target_cursor: usize,
     pub decoy_target_cursor: usize,
     pub sub_modal: MatchSubModal,
+    pub graveyard_scroll: usize,
     pub pause_cursor: usize,
     pub result_cursor: usize,
     pub hotseat_curtain_for: Option<Side>,
@@ -167,24 +173,6 @@ pub struct MatchSession {
 }
 
 impl MatchSession {
-    pub fn start(
-        decks: [DeckList; 2],
-        seed: u32,
-        opponent: OpponentKind,
-        external_engine_cmd: Option<String>,
-        data: &Data,
-    ) -> Result<Self, String> {
-        Self::start_with_context(
-            decks,
-            seed,
-            opponent,
-            external_engine_cmd,
-            MatchContext::QuickMatch,
-            None,
-            data,
-        )
-    }
-
     pub fn start_with_context(
         decks: [DeckList; 2],
         seed: u32,
@@ -197,8 +185,10 @@ impl MatchSession {
         let mode_str = match &context {
             MatchContext::CareerNpc { .. } => "career_npc".to_string(),
             MatchContext::CareerTournament { .. } => "career_tournament".to_string(),
+            MatchContext::FreeSparring { .. } => "free_sparring".to_string(),
             _ => match opponent {
                 OpponentKind::Ai(d) => format!("quick_ai_{}", d.as_str().to_ascii_lowercase()),
+                OpponentKind::ClassicNpc => "classic_npc".into(),
                 OpponentKind::Local2P => "local_2p".into(),
                 OpponentKind::ExternalGwi => "external_gwi".into(),
             },
@@ -243,6 +233,7 @@ impl MatchSession {
             row_target_cursor: 0,
             decoy_target_cursor: 0,
             sub_modal: MatchSubModal::None,
+            graveyard_scroll: 0,
             pause_cursor: 0,
             result_cursor: 0,
             hotseat_curtain_for,
@@ -288,6 +279,7 @@ impl MatchSession {
             row_target_cursor: 0,
             decoy_target_cursor: 0,
             sub_modal: MatchSubModal::None,
+            graveyard_scroll: 0,
             pause_cursor: 0,
             result_cursor: 0,
             hotseat_curtain_for: None,
@@ -335,6 +327,7 @@ impl MatchSession {
             row_target_cursor: 0,
             decoy_target_cursor: 0,
             sub_modal: MatchSubModal::None,
+            graveyard_scroll: 0,
             pause_cursor: 0,
             result_cursor: 0,
             hotseat_curtain_for: None,
@@ -377,6 +370,7 @@ impl MatchSession {
             row_target_cursor: 0,
             decoy_target_cursor: 0,
             sub_modal: MatchSubModal::None,
+            graveyard_scroll: 0,
             pause_cursor: 0,
             result_cursor: 0,
             hotseat_curtain_for: None,
@@ -411,7 +405,9 @@ impl MatchSession {
             MatchEngine::Tutorial { .. } => side == Side::P1,
             _ => match self.opponent {
                 OpponentKind::Local2P => true,
-                OpponentKind::Ai(_) | OpponentKind::ExternalGwi => side == Side::P1,
+                OpponentKind::Ai(_) | OpponentKind::ClassicNpc | OpponentKind::ExternalGwi => {
+                    side == Side::P1
+                }
             },
         }
     }
@@ -434,6 +430,10 @@ impl MatchSession {
         if let MatchEngine::Puzzle { show_hint, .. } = &mut self.engine {
             *show_hint = !*show_hint;
         }
+    }
+
+    pub fn on_focus_lost(&mut self) {
+        self.pass_hold.on_hold_key_release();
     }
 
     pub fn take_settlement(&mut self) -> Option<MatchSettlement> {
@@ -461,6 +461,7 @@ impl MatchSession {
                             events,
                         })
                     }
+                    MatchContext::FreeSparring { .. } => Some(MatchSettlement::FreeSparring),
                     _ => Some(MatchSettlement::QuickMatch { events }),
                 }
             }
@@ -604,6 +605,7 @@ impl MatchSession {
         self.presenter.tick(dt);
 
         if self.is_finished() || self.sub_modal != MatchSubModal::None {
+            self.pass_hold.on_hold_key_release();
             return;
         }
 
@@ -619,7 +621,7 @@ impl MatchSession {
                 return;
             }
         } else {
-            self.pass_hold.held_ms = 0;
+            self.pass_hold.on_hold_key_release();
         }
 
         // Poll or launch non-blocking background AI / GWI move job when it's AI's turn
@@ -644,6 +646,12 @@ impl MatchSession {
                         OpponentKind::Ai(diff) => {
                             AiMoveJob::spawn_builtin(view, data.catalog.clone(), diff, job_seed)
                         }
+                        OpponentKind::ClassicNpc => AiMoveJob::spawn_builtin(
+                            view,
+                            data.catalog.clone(),
+                            gwt_ai::AiDifficulty::Adept,
+                            job_seed,
+                        ),
                         OpponentKind::ExternalGwi => {
                             if let Some(cmd) = &self.external_engine_cmd {
                                 AiMoveJob::spawn_external(
@@ -738,6 +746,7 @@ impl MatchSession {
             Ok(events) => {
                 self.pass_hold.reset();
                 self.modal_cursor = 0;
+                self.modal_btn_cursor = 0;
                 self.row_target_cursor = 0;
                 self.decoy_target_cursor = 0;
                 self.status_hint = None;
@@ -767,8 +776,20 @@ impl MatchSession {
                 let hlen = self.state().player(self.viewer).hand.len();
                 if hlen == 0 {
                     self.hand_cursor = 0;
+                    self.hand_scroll = 0;
                 } else if self.hand_cursor >= hlen {
                     self.hand_cursor = hlen - 1;
+                }
+                // Clear stale inspected board/hand reference if the card moved or disappeared
+                let stale_inspected = match self.inspected {
+                    Some(InspectedCard::BoardUnit { side, row, slot }) => {
+                        slot >= self.state().board.row(side, row).units.len()
+                    }
+                    Some(InspectedCard::HandIndex(idx)) => idx >= hlen,
+                    _ => false,
+                };
+                if stale_inspected {
+                    self.inspected = None;
                 }
             }
             Err(err) => {
@@ -980,14 +1001,24 @@ impl MatchSession {
             }
             MatchSubModal::Graveyard(side) => {
                 match action {
+                    InputAction::MoveUp => {
+                        self.graveyard_scroll = self.graveyard_scroll.saturating_sub(1);
+                    }
+                    InputAction::MoveDown => {
+                        let max_scroll =
+                            self.state().player(side).graveyard.len().saturating_sub(1);
+                        self.graveyard_scroll = (self.graveyard_scroll + 1).min(max_scroll);
+                    }
                     InputAction::MoveLeft
                     | InputAction::MoveRight
                     | InputAction::NextTab
                     | InputAction::PrevTab => {
                         self.sub_modal = MatchSubModal::Graveyard(side.opponent());
+                        self.graveyard_scroll = 0;
                     }
                     InputAction::Cancel | InputAction::Confirm | InputAction::GraveyardView => {
                         self.sub_modal = MatchSubModal::None;
+                        self.graveyard_scroll = 0;
                     }
                     _ => {}
                 }
@@ -1045,16 +1076,20 @@ impl MatchSession {
                 return MatchControlFlow::Stay;
             }
             InputAction::Quit => {
+                self.pass_hold.on_hold_key_release();
                 self.sub_modal = MatchSubModal::Pause;
                 self.pause_cursor = 0;
                 return MatchControlFlow::Stay;
             }
             InputAction::GraveyardView => {
+                self.pass_hold.on_hold_key_release();
+                self.graveyard_scroll = 0;
                 self.sub_modal = MatchSubModal::Graveyard(self.viewer);
                 return MatchControlFlow::Stay;
             }
             InputAction::Inspect => {
                 if let Some(def_id) = self.current_inspected_def_id() {
+                    self.pass_hold.on_hold_key_release();
                     self.sub_modal = MatchSubModal::InspectCard(def_id);
                 }
                 return MatchControlFlow::Stay;
@@ -1065,6 +1100,7 @@ impl MatchSession {
         let actor = self.state().current_actor();
         if !self.is_human_side(actor) {
             if action == InputAction::Cancel {
+                self.pass_hold.on_hold_key_release();
                 self.sub_modal = MatchSubModal::Pause;
                 self.pause_cursor = 0;
             }
@@ -1117,6 +1153,10 @@ impl MatchSession {
                 }
             }
             InputAction::PassTrigger => {
+                if self.state().player(actor).passed {
+                    return MatchControlFlow::Stay;
+                }
+                self.pass_hold.on_hold_key_release();
                 if !self.pass_hold.on_pass_button(pass_mode) {
                     self.status_hint = Some(
                         pick4(
@@ -1131,6 +1171,7 @@ impl MatchSession {
                 }
             }
             InputAction::Cancel => {
+                self.pass_hold.on_hold_key_release();
                 self.sub_modal = MatchSubModal::Pause;
                 self.pause_cursor = 0;
             }
@@ -1169,6 +1210,10 @@ impl MatchSession {
                         locale,
                     );
                 }
+                InputAction::Cancel => {
+                    self.sub_modal = MatchSubModal::Pause;
+                    self.pause_cursor = 0;
+                }
                 _ => {}
             },
             PendingEffect::Mulligan {
@@ -1179,11 +1224,13 @@ impl MatchSession {
                     InputAction::MoveLeft => {
                         if hlen > 0 {
                             self.modal_cursor = (self.modal_cursor + hlen - 1) % hlen;
+                            self.modal_btn_cursor = 0;
                         }
                     }
                     InputAction::MoveRight => {
                         if hlen > 0 {
                             self.modal_cursor = (self.modal_cursor + 1) % hlen;
+                            self.modal_btn_cursor = 0;
                         }
                     }
                     InputAction::Confirm => {
@@ -1212,6 +1259,11 @@ impl MatchSession {
                 }
             }
             PendingEffect::ChooseAgileRow { .. } | PendingEffect::ChooseRowSlot { .. } => {
+                if action == InputAction::Cancel {
+                    self.sub_modal = MatchSubModal::Pause;
+                    self.pause_cursor = 0;
+                    return;
+                }
                 let rows = self.legal_pick_rows(data);
                 if rows.is_empty() {
                     return;
@@ -1232,6 +1284,11 @@ impl MatchSession {
                 }
             }
             PendingEffect::ChooseDecoyTarget { side, .. } => {
+                if action == InputAction::Cancel {
+                    self.sub_modal = MatchSubModal::Pause;
+                    self.pause_cursor = 0;
+                    return;
+                }
                 let targets = self.legal_decoy_targets(side, data);
                 if targets.is_empty() {
                     return;
@@ -1273,16 +1330,31 @@ impl MatchSession {
                 }
             }
             PendingEffect::ChooseMedicTarget { side, .. } => {
+                if action == InputAction::Cancel {
+                    self.sub_modal = MatchSubModal::Pause;
+                    self.pause_cursor = 0;
+                    return;
+                }
                 let indices = self.state().medic_candidate_indices(side, &data.catalog);
                 self.handle_graveyard_picker_input(&indices, action, anim_speed, data, locale);
             }
             PendingEffect::ChooseGraveyardToHand { source_side, .. } => {
+                if action == InputAction::Cancel {
+                    self.sub_modal = MatchSubModal::Pause;
+                    self.pause_cursor = 0;
+                    return;
+                }
                 let indices = self
                     .state()
                     .medic_candidate_indices(source_side, &data.catalog);
                 self.handle_graveyard_picker_input(&indices, action, anim_speed, data, locale);
             }
             PendingEffect::ChooseDiscardCards { side, .. } => {
+                if action == InputAction::Cancel {
+                    self.sub_modal = MatchSubModal::Pause;
+                    self.pause_cursor = 0;
+                    return;
+                }
                 let hlen = self.state().player(side).hand.len();
                 if hlen == 0 {
                     return;
@@ -1291,10 +1363,12 @@ impl MatchSession {
                     InputAction::MoveLeft | InputAction::MoveUp => {
                         self.hand_cursor = (self.hand_cursor + hlen - 1) % hlen;
                         self.inspected = Some(InspectedCard::HandIndex(self.hand_cursor));
+                        self.ensure_hand_scroll();
                     }
                     InputAction::MoveRight | InputAction::MoveDown => {
                         self.hand_cursor = (self.hand_cursor + 1) % hlen;
                         self.inspected = Some(InspectedCard::HandIndex(self.hand_cursor));
+                        self.ensure_hand_scroll();
                     }
                     InputAction::Confirm => {
                         self.submit_action(
@@ -1310,6 +1384,11 @@ impl MatchSession {
                 }
             }
             PendingEffect::ChooseDeckCard { .. } | PendingEffect::ChooseDeckWeather { .. } => {
+                if action == InputAction::Cancel {
+                    self.sub_modal = MatchSubModal::Pause;
+                    self.pause_cursor = 0;
+                    return;
+                }
                 let defs = self.legal_pick_deck_defs(data);
                 if defs.is_empty() {
                     return;
@@ -1797,6 +1876,8 @@ impl MatchSession {
             .my_graveyard_btn
             .is_some_and(|r| r.contains(pos))
         {
+            self.pass_hold.on_hold_key_release();
+            self.graveyard_scroll = 0;
             self.sub_modal = MatchSubModal::Graveyard(self.viewer);
             return MatchControlFlow::Stay;
         }
@@ -1805,6 +1886,8 @@ impl MatchSession {
             .opp_graveyard_btn
             .is_some_and(|r| r.contains(pos))
         {
+            self.pass_hold.on_hold_key_release();
+            self.graveyard_scroll = 0;
             self.sub_modal = MatchSubModal::Graveyard(self.viewer.opponent());
             return MatchControlFlow::Stay;
         }
@@ -1816,7 +1899,10 @@ impl MatchSession {
         }
         for &(r, idx) in &self.field_hits.hand_slots {
             if r.contains(pos) {
-                if self.hand_cursor == idx {
+                let can_play = self.is_human_side(actor)
+                    && self.state().pending_stack.is_empty()
+                    && !self.state().player(self.viewer).passed;
+                if self.hand_cursor == idx && can_play {
                     self.try_play_selected_hand_card(anim_speed, data, locale);
                 } else {
                     self.hand_cursor = idx;
@@ -2000,7 +2086,7 @@ impl MatchSession {
             return;
         }
 
-        // Reserve 3-row interactive guidance banner for Puzzle & Tutorial sessions
+        // Reserve guidance banner for Puzzle/Tutorial (3 rows) or Free Sparring (1 row on L1+)
         let board_area = if matches!(
             self.engine,
             MatchEngine::Puzzle { .. } | MatchEngine::Tutorial { .. }
@@ -2011,6 +2097,30 @@ impl MatchSession {
                 .constraints([Constraint::Length(3), Constraint::Min(16)])
                 .split(area);
             self.render_special_mode_banner(frame, split[0], data, locale, theme, glyphs);
+            split[1]
+        } else if matches!(self.context, MatchContext::FreeSparring { .. }) && area.height >= 25 {
+            let split = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Length(1), Constraint::Min(24)])
+                .split(area);
+            let bar_style = Style::default()
+                .fg(theme.bg)
+                .bg(theme.buff_green)
+                .add_modifier(Modifier::BOLD);
+            fill_rect(frame.buffer_mut(), split[0], bar_style);
+            draw_centered_text(
+                frame.buffer_mut(),
+                split[0],
+                split[0].y,
+                pick4(
+                    locale,
+                    "[自由切磋 · 不计生涯解锁/克朗/成就]",
+                    "[自由切磋 · 不計生涯解鎖/克朗/成就]",
+                    "[Free Sparring · Career & Achievements Untouched]",
+                    "[フリー対戦 · キャリア・実績未反映]",
+                ),
+                bar_style,
+            );
             split[1]
         } else {
             area
@@ -2536,10 +2646,15 @@ impl MatchSession {
                     Style::default().fg(theme.text_dim).bg(theme.panel_bg),
                 );
 
-                // Horizontal cards list
+                // Horizontal cards list with width-aware scroll window
                 let list_area = parts[1];
                 let card_w = (list_area.width / (hand.len().clamp(1, 6) as u16)).clamp(11, 16);
-                let scroll = self.modal_cursor.saturating_sub(4);
+                let vis_cards = ((list_area.width + 1) / (card_w + 1)).max(1) as usize;
+                let scroll = if self.modal_cursor >= vis_cards {
+                    self.modal_cursor + 1 - vis_cards
+                } else {
+                    0
+                };
                 let mut x = list_area.x;
                 for (idx, inst) in hand.iter().enumerate().skip(scroll) {
                     if x + 8 > list_area.x + list_area.width {
@@ -2947,14 +3062,17 @@ impl MatchSession {
         } else {
             self.modal_cursor % cards.len()
         };
+        let vis = body[0].height as usize;
+        let scroll = if vis > 0 && sel >= vis {
+            sel + 1 - vis
+        } else {
+            0
+        };
 
-        for (i, &def_id) in cards.iter().enumerate() {
-            let y = body[0].y + i as u16;
-            if y >= body[0].y + body[0].height {
-                break;
-            }
+        for (row, &def_id) in cards.iter().enumerate().skip(scroll).take(vis) {
+            let y = body[0].y + (row - scroll) as u16;
             let r = Rect::new(body[0].x, y, body[0].width, 1);
-            let active = i == sel;
+            let active = row == sel;
             let st = if active {
                 Style::default()
                     .fg(theme.select_fg)
@@ -2984,7 +3102,7 @@ impl MatchSession {
                     theme.panel_bg
                 }),
             );
-            self.overlay_hits.modal_items.push((r, i));
+            self.overlay_hits.modal_items.push((r, row));
         }
 
         if let Some(&def_id) = cards.get(sel)
@@ -3236,11 +3354,11 @@ impl MatchSession {
             );
             return;
         }
-        for (i, inst) in gy.iter().enumerate() {
-            let y = inner.y + i as u16;
-            if y >= inner.y + inner.height {
-                break;
-            }
+        let vis = inner.height as usize;
+        let max_scroll = gy.len().saturating_sub(vis);
+        let scroll = self.graveyard_scroll.min(max_scroll);
+        for (i, inst) in gy.iter().enumerate().skip(scroll).take(vis) {
+            let y = inner.y + (i - scroll) as u16;
             let name = data.card_name_by_id(locale, inst.def_id);
             let badge = data
                 .catalog

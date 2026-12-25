@@ -15,18 +15,28 @@ env:
 
 jobs:
   verify:
-    name: Verify (${{ matrix.os }})
+    name: Verify (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - name: linux-x86_64
+            os: ubuntu-latest
             exe_suffix: ""
-          - os: macos-latest
+            cross_target: ""
+          - name: linux-aarch64
+            os: ubuntu-24.04-arm
             exe_suffix: ""
-          - os: windows-latest
+            cross_target: ""
+          - name: windows-x86_64
+            os: windows-latest
             exe_suffix: ".exe"
+            cross_target: ""
+          - name: macos-x86_64-and-aarch64
+            os: macos-15-intel
+            exe_suffix: ""
+            cross_target: "aarch64-apple-darwin"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -38,9 +48,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config libudev-dev
       - uses: dtolnay/rust-toolchain@stable
+        if: matrix.cross_target == ''
         with:
           components: rustfmt, clippy
+      - uses: dtolnay/rust-toolchain@stable
+        if: matrix.cross_target != ''
+        with:
+          components: rustfmt, clippy
+          targets: ${{ matrix.cross_target }}
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}
       - name: Validate data, sprites, and public source
         run: |
           python tools/validate_data.py
@@ -86,3 +104,15 @@ jobs:
           sample = run(["python", "tools/sample_gwi_bot.py"], input="gwi\nisready\nquit\n")
           assert "gwiok" in sample and "readyok" in sample, sample
           PY
+      - name: Cross-compile and verify macOS arm64 binaries
+        if: matrix.cross_target == 'aarch64-apple-darwin'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --target "${{ matrix.cross_target }}" -p gwt-ai --bin gwt-engine
+          cargo build --release --locked --target "${{ matrix.cross_target }}" -p gwt-tui --bin gwt
+          game="target/${{ matrix.cross_target }}/release/gwt"
+          engine="target/${{ matrix.cross_target }}/release/gwt-engine"
+          lipo -info "$game" "$engine"
+          lipo -info "$game" | grep -q "arm64"
+          lipo -info "$engine" | grep -q "arm64"

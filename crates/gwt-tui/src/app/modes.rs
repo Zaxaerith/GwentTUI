@@ -1453,6 +1453,13 @@ impl WorkshopState {
         data: &Data,
         locale: Locale,
     ) -> Option<WorkshopEvent> {
+        if self.import_mode {
+            if action == InputAction::Cancel {
+                self.import_mode = false;
+                self.import_buffer.clear();
+            }
+            return None;
+        }
         match action {
             InputAction::MoveUp => {
                 if self.focus_buttons {
@@ -1519,6 +1526,9 @@ impl WorkshopState {
         data: &Data,
         locale: Locale,
     ) -> Option<WorkshopEvent> {
+        if self.import_mode {
+            return None;
+        }
         if let Some(idx) = self
             .hits
             .param_rows
@@ -1812,19 +1822,16 @@ impl WorkshopState {
             _ => "Clear",
         };
         let goal_lbl = match self.goal_idx % 3 {
-            0 => "WinRound",
-            1 => "WinMatch",
-            _ => "ReachScoreAtLeast(24)",
+            0 => "WinRound".to_string(),
+            1 => "WinMatch".to_string(),
+            _ => format!("ReachScoreAtLeast({})", self.goal_target),
         };
         let rows: [(&str, String); Self::ROW_COUNT] = [
             (
                 pick4(locale, "标题", "標題", "Title", "タイトル"),
                 self.title.clone(),
             ),
-            (
-                pick4(locale, "目标", "目標", "Goal", "目標"),
-                goal_lbl.to_string(),
-            ),
+            (pick4(locale, "目标", "目標", "Goal", "目標"), goal_lbl),
             ("P1 Faction", data.faction_name(locale, p1_fac)),
             ("P2 Faction", data.faction_name(locale, p2_fac)),
             (
@@ -1835,9 +1842,14 @@ impl WorkshopState {
             ("P1 Close (-/+)", self.p1_close_slugs.join(", ")),
             ("P2 Close (-/+)", self.p2_close_slugs.join(", ")),
         ];
+        let stride: u16 = if left.height >= (Self::ROW_COUNT as u16) * 2 - 1 {
+            2
+        } else {
+            1
+        };
         let buf = frame.buffer_mut();
         for (i, (k, v)) in rows.iter().enumerate() {
-            let y = left.y + (i as u16) * 2;
+            let y = left.y + (i as u16) * stride;
             if y >= left.y + left.height {
                 break;
             }
@@ -2044,6 +2056,8 @@ impl WorkshopState {
 #[derive(Debug, Default)]
 pub struct AchievementsState {
     pub cursor: usize,
+    pub scroll: usize,
+    pub focus_buttons: bool,
     pub hits: ListHits,
 }
 
@@ -2051,8 +2065,23 @@ impl AchievementsState {
     pub fn handle_action(&mut self, action: InputAction) -> bool {
         let len = AchievementId::ALL.len();
         match action {
-            InputAction::MoveUp => self.cursor = (self.cursor + len - 1) % len,
-            InputAction::MoveDown => self.cursor = (self.cursor + 1) % len,
+            InputAction::MoveUp => {
+                if self.focus_buttons {
+                    self.focus_buttons = false;
+                } else {
+                    self.cursor = (self.cursor + len - 1) % len;
+                }
+            }
+            InputAction::MoveDown => {
+                if !self.focus_buttons {
+                    if self.cursor + 1 < len {
+                        self.cursor += 1;
+                    } else {
+                        self.focus_buttons = true;
+                    }
+                }
+            }
+            InputAction::Confirm if self.focus_buttons => return true,
             InputAction::Cancel | InputAction::Quit => return true,
             _ => {}
         }
@@ -2063,8 +2092,12 @@ impl AchievementsState {
         for &(r, idx) in &self.hits.list_rows {
             if r.contains(pos) {
                 self.cursor = idx;
+                self.focus_buttons = false;
                 return;
             }
+        }
+        if hover_index(&self.hits.button_rects, pos).is_some() {
+            self.focus_buttons = true;
         }
     }
 
@@ -2072,6 +2105,7 @@ impl AchievementsState {
         for &(r, idx) in &self.hits.list_rows {
             if r.contains(pos) {
                 self.cursor = idx;
+                self.focus_buttons = false;
                 return false;
             }
         }
@@ -2152,53 +2186,65 @@ impl AchievementsState {
             theme,
         );
         let buf = frame.buffer_mut();
-        for (i, &id) in AchievementId::ALL.iter().enumerate() {
-            let y = inner.y + i as u16;
-            if y >= inner.y + inner.height {
-                break;
+        let vis = inner.height as usize;
+        if vis > 0 {
+            if self.cursor >= AchievementId::ALL.len() {
+                self.cursor = AchievementId::ALL.len().saturating_sub(1);
             }
-            let r = Rect::new(inner.x, y, inner.width, 1);
-            let done = progress.achievements.is_unlocked(id);
-            let sel = i == self.cursor;
-            let st = if sel {
-                Style::default()
-                    .fg(theme.select_fg)
-                    .bg(theme.select_bg)
-                    .add_modifier(Modifier::BOLD)
-            } else if done {
-                Style::default().fg(theme.hero_gold).bg(theme.panel_bg)
-            } else {
-                Style::default().fg(theme.text_dim).bg(theme.panel_bg)
-            };
-            fill_rect(buf, r, st);
-            let mark = if done { "★" } else { "○" };
-            let prefix = if sel { "▸ " } else { "  " };
-            let left = format!(
-                "{prefix}{mark} {} — {}",
-                achievement_title(id, locale),
-                achievement_desc(id, locale)
-            );
-            let badge = if done {
-                pick4(locale, "已解锁", "已解鎖", "UNLOCKED", "解除済")
-            } else {
-                pick4(locale, "未解锁", "未解鎖", "LOCKED", "未解除")
-            };
-            draw_row_with_right_badge(
-                buf,
-                r,
-                r.x,
-                &left,
-                st,
-                badge,
-                Style::default()
-                    .fg(if done {
-                        theme.buff_green
-                    } else {
-                        theme.text_dim
-                    })
-                    .bg(if sel { theme.select_bg } else { theme.panel_bg }),
-            );
-            self.hits.list_rows.push((r, i));
+            if self.cursor < self.scroll {
+                self.scroll = self.cursor;
+            } else if self.cursor >= self.scroll + vis {
+                self.scroll = self.cursor + 1 - vis;
+            }
+            for row in 0..vis {
+                let i = self.scroll + row;
+                let Some(&id) = AchievementId::ALL.get(i) else {
+                    break;
+                };
+                let y = inner.y + row as u16;
+                let r = Rect::new(inner.x, y, inner.width, 1);
+                let done = progress.achievements.is_unlocked(id);
+                let sel = !self.focus_buttons && i == self.cursor;
+                let st = if sel {
+                    Style::default()
+                        .fg(theme.select_fg)
+                        .bg(theme.select_bg)
+                        .add_modifier(Modifier::BOLD)
+                } else if done {
+                    Style::default().fg(theme.hero_gold).bg(theme.panel_bg)
+                } else {
+                    Style::default().fg(theme.text_dim).bg(theme.panel_bg)
+                };
+                fill_rect(buf, r, st);
+                let mark = if done { "★" } else { "○" };
+                let prefix = if sel { "▸ " } else { "  " };
+                let left = format!(
+                    "{prefix}{mark} {} — {}",
+                    achievement_title(id, locale),
+                    achievement_desc(id, locale)
+                );
+                let badge = if done {
+                    pick4(locale, "已解锁", "已解鎖", "UNLOCKED", "解除済")
+                } else {
+                    pick4(locale, "未解锁", "未解鎖", "LOCKED", "未解除")
+                };
+                draw_row_with_right_badge(
+                    buf,
+                    r,
+                    r.x,
+                    &left,
+                    st,
+                    badge,
+                    Style::default()
+                        .fg(if done {
+                            theme.buff_green
+                        } else {
+                            theme.text_dim
+                        })
+                        .bg(if sel { theme.select_bg } else { theme.panel_bg }),
+                );
+                self.hits.list_rows.push((r, i));
+            }
         }
 
         let b0 = pick4(
@@ -2214,7 +2260,7 @@ impl AchievementsState {
             outer[2],
             &specs,
             0,
-            true,
+            self.focus_buttons,
             ButtonOrientation::Horizontal,
             2,
             theme,

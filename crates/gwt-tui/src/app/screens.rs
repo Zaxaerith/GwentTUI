@@ -9,15 +9,16 @@ use crate::data::{Data, Locale, locale_label, pick4};
 use crate::input::{GamepadPromptStyle, PromptGlyphs};
 use crate::renderer::halfblock::{GraphicsMode, render_portrait_box};
 use crate::renderer::sprite_loader::Sprites;
-use crate::storage::SettingsRecord;
+use crate::storage::{ProgressRecord, SettingsRecord};
 use crate::theme::{ThemeId, ThemePalette};
 use crate::widgets::button_bar::{ButtonOrientation, ButtonSpec, HitRect, render_button_bar};
 use crate::widgets::{
     centered_rect, draw_centered_text, draw_row_with_right_badge, draw_text_clipped, fill_rect,
-    render_panel, render_panel_styled, truncate_ellipsis, wrap_text_width,
+    render_panel, render_panel_styled, render_panel_with_mode_pill, truncate_ellipsis,
+    wrap_text_width,
 };
 use gwt_ai::AiDifficulty;
-use gwt_core::{CardDefId, DeckList, DeckValidator, Faction};
+use gwt_core::{CardDefId, CareerState, DeckList, DeckValidator, Faction, NpcDef};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -27,6 +28,7 @@ use ratatui::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpponentKind {
     Ai(AiDifficulty),
+    ClassicNpc,
     Local2P,
     ExternalGwi,
 }
@@ -37,7 +39,8 @@ impl OpponentKind {
             Self::Ai(AiDifficulty::Novice) => Self::Ai(AiDifficulty::Adept),
             Self::Ai(AiDifficulty::Adept) => Self::Ai(AiDifficulty::Veteran),
             Self::Ai(AiDifficulty::Veteran) => Self::Ai(AiDifficulty::Master),
-            Self::Ai(AiDifficulty::Master) => Self::Local2P,
+            Self::Ai(AiDifficulty::Master) => Self::ClassicNpc,
+            Self::ClassicNpc => Self::Local2P,
             Self::Local2P => {
                 if has_external {
                     Self::ExternalGwi
@@ -61,7 +64,8 @@ impl OpponentKind {
             Self::Ai(AiDifficulty::Adept) => Self::Ai(AiDifficulty::Novice),
             Self::Ai(AiDifficulty::Veteran) => Self::Ai(AiDifficulty::Adept),
             Self::Ai(AiDifficulty::Master) => Self::Ai(AiDifficulty::Veteran),
-            Self::Local2P => Self::Ai(AiDifficulty::Master),
+            Self::ClassicNpc => Self::Ai(AiDifficulty::Master),
+            Self::Local2P => Self::ClassicNpc,
             Self::ExternalGwi => Self::Local2P,
         }
     }
@@ -96,6 +100,13 @@ impl OpponentKind {
                 "AI Master",
                 "AI 達人 (Master)",
             ),
+            Self::ClassicNpc => pick4(
+                locale,
+                "原版经典 NPC 切磋 (72人)",
+                "原版經典 NPC 切磋 (72人)",
+                "Classic W3 NPC Sparring (72)",
+                "原作クラシックNPC対戦 (72人)",
+            ),
             Self::Local2P => pick4(
                 locale,
                 "本地双人热座 (Local 2P)",
@@ -117,6 +128,7 @@ impl OpponentKind {
 /// Persistent hit map for Title Stage, Play Hub, Quick Match Setup, and System Settings.
 #[derive(Debug, Default, Clone)]
 pub struct ScreenHitMap {
+    pub mode_pill: Option<HitRect>,
     pub list_rects: Vec<(HitRect, usize)>,
     pub tab_rects: Vec<(HitRect, usize)>,
     pub button_rects: Vec<HitRect>,
@@ -143,6 +155,7 @@ pub struct PlayHubState {
     pub focus_buttons: bool,
     pub button_cursor: usize,
     pub hovered_tab: Option<usize>,
+    pub hovered_mode_pill: bool,
 }
 
 impl PlayHubState {
@@ -153,6 +166,14 @@ impl PlayHubState {
             _ => 6, // Pixel Gallery, Deck Builder, Collection Binder, Replays & Coach, Achievements, Workshop
         }
     }
+}
+
+/// Deck source selectable in Quick Match Setup for P1 and P2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuickDeckChoice {
+    Preset(usize),
+    FreeDeck,
+    CareerDeck,
 }
 
 /// Quick Match Setup state.
@@ -166,9 +187,11 @@ pub struct QuickSetupState {
     pub p2_faction_idx: usize,
     pub p2_preset_idx: usize,
     pub p2_leader_idx: usize,
+    pub npc_idx: usize,
     pub seed: u32,
     pub focus_buttons: bool,
     pub button_cursor: usize,
+    pub hovered_mode_pill: bool,
 }
 
 impl QuickSetupState {
@@ -188,9 +211,11 @@ impl QuickSetupState {
             p2_faction_idx: 1, // Nilfgaard
             p2_preset_idx: 0,
             p2_leader_idx: 0,
+            npc_idx: 0,
             seed: 20261220,
             focus_buttons: false,
             button_cursor: 0,
+            hovered_mode_pill: false,
         }
     }
 
@@ -202,16 +227,89 @@ impl QuickSetupState {
         Faction::PLAYABLE[self.p2_faction_idx % Faction::PLAYABLE.len()]
     }
 
-    pub fn build_deck(&self, is_p1: bool, data: &Data) -> DeckList {
+    pub fn deck_options(
+        &self,
+        is_p1: bool,
+        data: &Data,
+        career: &CareerState,
+        progress: &ProgressRecord,
+    ) -> Vec<QuickDeckChoice> {
         let faction = if is_p1 {
             self.p1_faction()
         } else {
             self.p2_faction()
         };
-        let preset_idx = if is_p1 {
+        let mut opts: Vec<QuickDeckChoice> = data
+            .presets_for_faction(faction)
+            .into_iter()
+            .map(QuickDeckChoice::Preset)
+            .collect();
+        if let Some(fd) = progress.free_decks.get(&faction)
+            && DeckValidator::validate(fd, &data.catalog, None).is_ok()
+        {
+            opts.push(QuickDeckChoice::FreeDeck);
+        }
+        if let Some(cd) = career.saved_decks.get(&faction)
+            && DeckValidator::validate(cd, &data.catalog, None).is_ok()
+        {
+            opts.push(QuickDeckChoice::CareerDeck);
+        }
+        opts
+    }
+
+    pub fn selected_deck_choice(
+        &self,
+        is_p1: bool,
+        data: &Data,
+        career: &CareerState,
+        progress: &ProgressRecord,
+    ) -> Option<QuickDeckChoice> {
+        let opts = self.deck_options(is_p1, data, career, progress);
+        if opts.is_empty() {
+            return None;
+        }
+        let idx = if is_p1 {
             self.p1_preset_idx
         } else {
             self.p2_preset_idx
+        };
+        Some(opts[idx % opts.len()])
+    }
+
+    pub fn selected_deck_default_leader_idx(
+        &self,
+        is_p1: bool,
+        data: &Data,
+        career: &CareerState,
+        progress: &ProgressRecord,
+    ) -> Option<usize> {
+        let faction = if is_p1 {
+            self.p1_faction()
+        } else {
+            self.p2_faction()
+        };
+        let leader_id = match self.selected_deck_choice(is_p1, data, career, progress)? {
+            QuickDeckChoice::Preset(pi) => data.presets.get(pi)?.deck.leader,
+            QuickDeckChoice::FreeDeck => progress.free_decks.get(&faction)?.leader,
+            QuickDeckChoice::CareerDeck => career.saved_decks.get(&faction)?.leader,
+        };
+        data.catalog
+            .leaders_for_faction(faction)
+            .iter()
+            .position(|l| l.id == leader_id)
+    }
+
+    pub fn build_deck(
+        &self,
+        is_p1: bool,
+        data: &Data,
+        career: &CareerState,
+        progress: &ProgressRecord,
+    ) -> DeckList {
+        let faction = if is_p1 {
+            self.p1_faction()
+        } else {
+            self.p2_faction()
         };
         let leader_idx = if is_p1 {
             self.p1_leader_idx
@@ -219,13 +317,23 @@ impl QuickSetupState {
             self.p2_leader_idx
         };
 
-        let matching = data.presets_for_faction(faction);
-        let mut deck = if !matching.is_empty() {
-            data.presets[matching[preset_idx % matching.len()]]
-                .deck
-                .clone()
-        } else {
-            data.starter_deck.clone()
+        let mut deck = match self.selected_deck_choice(is_p1, data, career, progress) {
+            Some(QuickDeckChoice::Preset(pi)) => data
+                .presets
+                .get(pi)
+                .map(|p| p.deck.clone())
+                .unwrap_or_else(|| data.starter_deck.clone()),
+            Some(QuickDeckChoice::FreeDeck) => progress
+                .free_decks
+                .get(&faction)
+                .cloned()
+                .unwrap_or_else(|| data.starter_deck.clone()),
+            Some(QuickDeckChoice::CareerDeck) => career
+                .saved_decks
+                .get(&faction)
+                .cloned()
+                .unwrap_or_else(|| data.starter_deck.clone()),
+            None => data.starter_deck.clone(),
         };
 
         let leaders = data.catalog.leaders_for_faction(faction);
@@ -235,45 +343,72 @@ impl QuickSetupState {
         deck
     }
 
-    pub fn preset_name(&self, is_p1: bool, data: &Data, locale: Locale) -> String {
-        let faction = if is_p1 {
-            self.p1_faction()
-        } else {
-            self.p2_faction()
-        };
-        let idx = if is_p1 {
-            self.p1_preset_idx
-        } else {
-            self.p2_preset_idx
-        };
-        let matching = data.presets_for_faction(faction);
-        if matching.is_empty() {
-            return "Starter".into();
+    pub fn preset_name(
+        &self,
+        is_p1: bool,
+        data: &Data,
+        career: &CareerState,
+        progress: &ProgressRecord,
+        locale: Locale,
+    ) -> String {
+        match self.selected_deck_choice(is_p1, data, career, progress) {
+            Some(QuickDeckChoice::Preset(pi)) => data
+                .presets
+                .get(pi)
+                .map(|p| data.tr(locale, &p.name_key).to_string())
+                .unwrap_or_else(|| "Starter".into()),
+            Some(QuickDeckChoice::FreeDeck) => pick4(
+                locale,
+                "★ 自建自由牌组",
+                "★ 自建自由牌組",
+                "★ Custom Free Deck",
+                "★ 自作フリーデッキ",
+            )
+            .to_string(),
+            Some(QuickDeckChoice::CareerDeck) => pick4(
+                locale,
+                "生涯出战牌组",
+                "生涯出戰牌組",
+                "Career Saved Deck",
+                "キャリア保存デッキ",
+            )
+            .to_string(),
+            None => "Starter".into(),
         }
-        let preset = &data.presets[matching[idx % matching.len()]];
-        data.tr(locale, &preset.name_key).to_string()
     }
 
-    pub fn preset_desc(&self, is_p1: bool, data: &Data, locale: Locale) -> String {
-        let faction = if is_p1 {
-            self.p1_faction()
-        } else {
-            self.p2_faction()
-        };
-        let idx = if is_p1 {
-            self.p1_preset_idx
-        } else {
-            self.p2_preset_idx
-        };
-        let matching = data.presets_for_faction(faction);
-        if matching.is_empty() {
-            return String::new();
-        }
-        let preset = &data.presets[matching[idx % matching.len()]];
-        if preset.desc_key.is_empty() {
-            String::new()
-        } else {
-            data.tr(locale, &preset.desc_key).to_string()
+    pub fn preset_desc(
+        &self,
+        is_p1: bool,
+        data: &Data,
+        career: &CareerState,
+        progress: &ProgressRecord,
+        locale: Locale,
+    ) -> String {
+        match self.selected_deck_choice(is_p1, data, career, progress) {
+            Some(QuickDeckChoice::Preset(pi)) => data
+                .presets
+                .get(pi)
+                .filter(|p| !p.desc_key.is_empty())
+                .map(|p| data.tr(locale, &p.desc_key).to_string())
+                .unwrap_or_default(),
+            Some(QuickDeckChoice::FreeDeck) => pick4(
+                locale,
+                "来自 progress.v1.json 的玩家自建自由模式牌组。",
+                "來自 progress.v1.json 的玩家自建自由模式牌組。",
+                "Your custom Free Mode deck saved in progress.v1.json.",
+                "progress.v1.json に保存された自作フリーデッキ。",
+            )
+            .to_string(),
+            Some(QuickDeckChoice::CareerDeck) => pick4(
+                locale,
+                "来自 career.v1.json 的当前生涯构筑牌组。",
+                "來自 career.v1.json 的當前生涯構築牌組。",
+                "Your saved Continent Career deck from career.v1.json.",
+                "career.v1.json に保存されたキャリアデッキ。",
+            )
+            .to_string(),
+            None => String::new(),
         }
     }
 
@@ -295,6 +430,59 @@ impl QuickSetupState {
             leaders[idx % leaders.len()].id
         }
     }
+
+    pub fn selected_npc<'a>(&self, data: &'a Data) -> Option<&'a NpcDef> {
+        let npcs = data.world.all_npcs();
+        if npcs.is_empty() {
+            None
+        } else {
+            Some(npcs[self.npc_idx % npcs.len()])
+        }
+    }
+
+    pub fn selected_npc_region_info(&self, data: &Data, locale: Locale) -> String {
+        let Some(npc) = self.selected_npc(data) else {
+            return "-".into();
+        };
+        for reg in &data.world.regions {
+            if reg.id == npc.region_id {
+                let sett = reg
+                    .settlements
+                    .iter()
+                    .find(|s| s.id == npc.settlement_id)
+                    .map(|s| data.tr(locale, &s.name_key))
+                    .unwrap_or(&npc.settlement_id);
+                return format!(
+                    "{} — {sett} | {:?}",
+                    data.tr(locale, &reg.name_key),
+                    npc.difficulty
+                );
+            }
+        }
+        format!("{:?}", npc.difficulty)
+    }
+
+    pub fn step_npc_region(&mut self, data: &Data, forward: bool) {
+        let mut starts = Vec::new();
+        let mut offset = 0usize;
+        for reg in &data.world.regions {
+            if !reg.npcs.is_empty() {
+                starts.push(offset);
+                offset += reg.npcs.len();
+            }
+        }
+        if starts.is_empty() || offset == 0 {
+            return;
+        }
+        let cur = self.npc_idx % offset;
+        let cur_reg = starts.iter().rposition(|&st| cur >= st).unwrap_or(0);
+        let next_reg = if forward {
+            (cur_reg + 1) % starts.len()
+        } else {
+            (cur_reg + starts.len() - 1) % starts.len()
+        };
+        self.npc_idx = starts[next_reg];
+    }
 }
 
 /// System Settings state.
@@ -305,10 +493,11 @@ pub struct SettingsState {
     pub confirm_reset_cursor: usize,
     pub focus_buttons: bool,
     pub button_cursor: usize,
+    pub hovered_mode_pill: bool,
 }
 
 impl SettingsState {
-    pub const ROW_COUNT: usize = 9;
+    pub const ROW_COUNT: usize = 10;
 }
 
 /// Render the two-column Title Stage.
@@ -629,6 +818,7 @@ pub fn render_play_hub(
     data: &Data,
     sprites: &Sprites,
     locale: Locale,
+    free_mode: bool,
     graphics_mode: GraphicsMode,
     career_crowns: u32,
     defeated_npcs: usize,
@@ -653,8 +843,8 @@ pub fn render_play_hub(
         ])
         .split(area);
 
-    // Top 3 category tabs
-    let tab_inner = render_panel(
+    // Top 3 category tabs + clickable Career/Free mode pill
+    let (tab_inner, mode_pill) = render_panel_with_mode_pill(
         frame.buffer_mut(),
         outer[0],
         Some(pick4(
@@ -664,9 +854,12 @@ pub fn render_play_hub(
             "Play Hub",
             "プレイハブ",
         )),
-        false,
+        free_mode,
+        state.hovered_mode_pill,
+        locale,
         theme,
     );
+    hits.mode_pill = mode_pill;
     let tabs = [
         pick4(
             locale,
@@ -1183,6 +1376,9 @@ pub fn render_quick_setup(
     frame: &mut Frame,
     area: Rect,
     state: &QuickSetupState,
+    career: &CareerState,
+    progress: &ProgressRecord,
+    free_mode: bool,
     data: &Data,
     sprites: &Sprites,
     locale: Locale,
@@ -1207,7 +1403,7 @@ pub fn render_quick_setup(
         ])
         .split(area);
 
-    let head = render_panel(
+    let (head, mode_pill) = render_panel_with_mode_pill(
         frame.buffer_mut(),
         outer[0],
         Some(pick4(
@@ -1217,19 +1413,22 @@ pub fn render_quick_setup(
             "Quick Match Setup",
             "クイック対戦設定",
         )),
-        false,
+        free_mode,
+        state.hovered_mode_pill,
+        locale,
         theme,
     );
+    hits.mode_pill = mode_pill;
     draw_centered_text(
         frame.buffer_mut(),
         head,
         head.y,
         pick4(
             locale,
-            "[↑/↓] 选行  [←/→] 切换阵营/预设/领袖/对手  [Enter] 开赛",
-            "[↑/↓] 選行  [←/→] 切換陣營/預設/領袖/對手  [Enter] 開賽",
-            "[Up/Dn] Row  [Lt/Rt] Cycle Faction/Deck/Leader/Opponent  [Enter] Start",
-            "[↑/↓]選択 [←/→]変更 [Enter]対戦開始",
+            "[↑/↓] 选行  [←/→] 切换阵营/自建牌组/72原版NPC  [Enter] 开赛",
+            "[↑/↓] 選行  [←/→] 切換陣營/自建牌組/72原版NPC  [Enter] 開賽",
+            "[Up/Dn] Row  [Lt/Rt] Cycle Faction/Custom Deck/72 NPCs  [Enter] Start",
+            "[↑/↓]選択 [←/→]勢力・自作デッキ・72NPC切替 [Enter]対戦開始",
         ),
         Style::default().fg(theme.text_dim).bg(theme.panel_bg),
     );
@@ -1264,20 +1463,74 @@ pub fn render_quick_setup(
         other => other.label(locale).to_string(),
     };
 
+    let (r4, r5, r6) = if state.opponent == OpponentKind::ClassicNpc {
+        let total_npcs = data.world.all_npcs().len().max(1);
+        let npc_disp = if let Some(npc) = state.selected_npc(data) {
+            format!(
+                "#{} {} [{}]",
+                (state.npc_idx % total_npcs) + 1,
+                data.tr(locale, &npc.name_key),
+                npc.faction.code()
+            )
+        } else {
+            "-".into()
+        };
+        let npc_region = state.selected_npc_region_info(data, locale);
+        let npc_leader = state
+            .selected_npc(data)
+            .map(|n| data.card_name_by_id(locale, n.deck.leader))
+            .unwrap_or_else(|| "-".into());
+        (
+            (
+                pick4(
+                    locale,
+                    "原版 NPC 对手",
+                    "原版 NPC 對手",
+                    "Classic NPC",
+                    "クラシックNPC",
+                ),
+                npc_disp,
+            ),
+            (
+                pick4(
+                    locale,
+                    "所属地区 / 难度",
+                    "所屬地區 / 難度",
+                    "Region / Tier",
+                    "地域 / 難易度",
+                ),
+                npc_region,
+            ),
+            (
+                pick4(locale, "NPC 领袖", "NPC 領袖", "NPC Leader", "NPC リーダー"),
+                npc_leader,
+            ),
+        )
+    } else {
+        (
+            (
+                pick4(locale, "P2 阵营", "P2 陣營", "P2 Faction", "P2 勢力"),
+                data.faction_name(locale, state.p2_faction()),
+            ),
+            (
+                pick4(locale, "P2 牌组", "P2 牌組", "P2 Deck", "P2 デッキ"),
+                state.preset_name(false, data, career, progress, locale),
+            ),
+            (
+                pick4(locale, "P2 领袖", "P2 領袖", "P2 Leader", "P2 リーダー"),
+                data.card_name_by_id(locale, p2_leader),
+            ),
+        )
+    };
+
     let rows: [(&str, String); QuickSetupState::ROW_COUNT] = [
         (
             pick4(locale, "P1 阵营", "P1 陣營", "P1 Faction", "P1 勢力"),
             data.faction_name(locale, state.p1_faction()),
         ),
         (
-            pick4(
-                locale,
-                "P1 预设牌组",
-                "P1 預設牌組",
-                "P1 Preset Deck",
-                "P1 デッキ",
-            ),
-            state.preset_name(true, data, locale),
+            pick4(locale, "P1 牌组", "P1 牌組", "P1 Deck", "P1 デッキ"),
+            state.preset_name(true, data, career, progress, locale),
         ),
         (
             pick4(locale, "P1 领袖", "P1 領袖", "P1 Leader", "P1 リーダー"),
@@ -1287,32 +1540,22 @@ pub fn render_quick_setup(
             pick4(locale, "对手类型", "對手類型", "Opponent", "対戦相手"),
             opp_val,
         ),
-        (
-            pick4(locale, "P2 阵营", "P2 陣營", "P2 Faction", "P2 勢力"),
-            data.faction_name(locale, state.p2_faction()),
-        ),
-        (
-            pick4(
-                locale,
-                "P2 预设牌组",
-                "P2 預設牌組",
-                "P2 Preset Deck",
-                "P2 デッキ",
-            ),
-            state.preset_name(false, data, locale),
-        ),
-        (
-            pick4(locale, "P2 领袖", "P2 領袖", "P2 Leader", "P2 リーダー"),
-            data.card_name_by_id(locale, p2_leader),
-        ),
+        r4,
+        r5,
+        r6,
         (
             pick4(locale, "随机种子", "隨機種子", "Match Seed", "乱数シード"),
             format!("#{}", state.seed),
         ),
     ];
 
+    let stride: u16 = if left.height >= (QuickSetupState::ROW_COUNT as u16) * 2 - 1 {
+        2
+    } else {
+        1
+    };
     for (idx, (label, val)) in rows.iter().enumerate() {
-        let y = left.y + (idx as u16) * 2;
+        let y = left.y + (idx as u16) * stride;
         if y >= left.y + left.height {
             break;
         }
@@ -1350,21 +1593,43 @@ pub fn render_quick_setup(
 
     // Right preview: focused side's leader portrait + deck validation summary
     let preview_is_p1 = state.cursor <= 3;
-    let preview_faction = if preview_is_p1 {
-        state.p1_faction()
-    } else {
-        state.p2_faction()
-    };
-    let preview_deck = state.build_deck(preview_is_p1, data);
+    let (preview_faction, preview_deck, preview_title, preview_subdesc) =
+        if !preview_is_p1 && state.opponent == OpponentKind::ClassicNpc {
+            if let Some(npc) = state.selected_npc(data) {
+                (
+                    npc.faction,
+                    npc.deck.clone(),
+                    format!("NPC: {}", data.tr(locale, &npc.name_key)),
+                    state.selected_npc_region_info(data, locale),
+                )
+            } else {
+                (
+                    state.p2_faction(),
+                    state.build_deck(false, data, career, progress),
+                    "P2 Deck & Leader".into(),
+                    state.preset_desc(false, data, career, progress, locale),
+                )
+            }
+        } else if preview_is_p1 {
+            (
+                state.p1_faction(),
+                state.build_deck(true, data, career, progress),
+                "P1 Deck & Leader".into(),
+                state.preset_desc(true, data, career, progress, locale),
+            )
+        } else {
+            (
+                state.p2_faction(),
+                state.build_deck(false, data, career, progress),
+                "P2 Deck & Leader".into(),
+                state.preset_desc(false, data, career, progress, locale),
+            )
+        };
     let preview_leader = data.catalog.get(preview_deck.leader);
     let right = render_panel(
         frame.buffer_mut(),
         body[1],
-        Some(if preview_is_p1 {
-            "P1 Deck & Leader"
-        } else {
-            "P2 Deck & Leader"
-        }),
+        Some(&preview_title),
         false,
         theme,
     );
@@ -1411,19 +1676,16 @@ pub fn render_quick_setup(
         );
         y += 1;
     }
-    if y < max_y {
-        let pdesc = state.preset_desc(preview_is_p1, data, locale);
-        if !pdesc.is_empty() {
-            draw_text_clipped(
-                frame.buffer_mut(),
-                summary_box,
-                summary_box.x,
-                y,
-                &pdesc,
-                Style::default().fg(theme.accent).bg(theme.panel_bg),
-            );
-            y += 1;
-        }
+    if y < max_y && !preview_subdesc.is_empty() {
+        draw_text_clipped(
+            frame.buffer_mut(),
+            summary_box,
+            summary_box.x,
+            y,
+            &preview_subdesc,
+            Style::default().fg(theme.accent).bg(theme.panel_bg),
+        );
+        y += 1;
     }
     if y < max_y {
         let passive = data.faction_passive(locale, preview_faction);
@@ -1525,7 +1787,7 @@ pub fn render_settings_screen(
         ])
         .split(area);
 
-    let head = render_panel(
+    let (head, mode_pill) = render_panel_with_mode_pill(
         frame.buffer_mut(),
         outer[0],
         Some(pick4(
@@ -1535,9 +1797,12 @@ pub fn render_settings_screen(
             "System Settings",
             "システム設定",
         )),
-        false,
+        settings.free_mode,
+        state.hovered_mode_pill,
+        locale,
         theme,
     );
+    hits.mode_pill = mode_pill;
     draw_centered_text(
         frame.buffer_mut(),
         head,
@@ -1651,6 +1916,33 @@ pub fn render_settings_screen(
         (
             pick4(
                 locale,
+                "卡池与解锁模式 [F]",
+                "卡池與解鎖模式 [F]",
+                "Card Pool Mode [F]",
+                "カードプール設定 [F]",
+            ),
+            if settings.free_mode {
+                pick4(
+                    locale,
+                    "自由卡池 (185全卡&全对手)",
+                    "自由卡池 (185全卡&全對手)",
+                    "Free Pool (All 185 & NPCs)",
+                    "フリー (全185枚＆全NPC)",
+                )
+            } else {
+                pick4(
+                    locale,
+                    "★生涯卡池 (收集锁)",
+                    "★生涯卡池 (收集鎖)",
+                    "★Career Pool (Locked)",
+                    "★キャリア (収集制限)",
+                )
+            }
+            .to_string(),
+        ),
+        (
+            pick4(
+                locale,
                 "精灵热重载",
                 "精靈熱重載",
                 "Hot Reload Sprites",
@@ -1677,14 +1969,19 @@ pub fn render_settings_screen(
         ),
     ];
 
+    let stride: u16 = if left.height >= (SettingsState::ROW_COUNT as u16) * 2 - 1 {
+        2
+    } else {
+        1
+    };
     for (idx, (label, val)) in rows.iter().enumerate() {
-        let y = left.y + (idx as u16) * 2;
+        let y = left.y + (idx as u16) * stride;
         if y >= left.y + left.height {
             break;
         }
         let r = Rect::new(left.x, y, left.width, 1);
         let sel = !state.focus_buttons && !state.confirm_reset_open && state.cursor == idx;
-        let is_danger = idx == 8;
+        let is_danger = idx == 9;
         let st = if sel {
             Style::default()
                 .fg(theme.select_fg)
@@ -1697,7 +1994,7 @@ pub fn render_settings_screen(
         };
         fill_rect(frame.buffer_mut(), r, st);
         let prefix = if sel { "▸ " } else { "  " };
-        let val_disp = if sel && idx <= 6 {
+        let val_disp = if sel && idx <= 7 {
             format!("< {val} >")
         } else {
             val.clone()
@@ -1956,6 +2253,9 @@ pub fn apply_settings_delta(settings: &mut SettingsRecord, row: usize, forward: 
         }
         6 => {
             settings.controls.swap_confirm_cancel = !settings.controls.swap_confirm_cancel;
+        }
+        7 => {
+            settings.free_mode = !settings.free_mode;
         }
         _ => {}
     }

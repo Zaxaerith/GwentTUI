@@ -489,6 +489,35 @@ def validate_world(cards_by_slug, i18n_keys, errors):
         if npc_per_region[rid] != exp:
             errors.append("[world:region:%s] NPC count %d != expected %d" % (rid, npc_per_region[rid], exp))
 
+    def check_unlock(rid, cond):
+        if not isinstance(cond, dict):
+            return
+        kind = cond.get("kind")
+        if kind == "BeatNpc":
+            tid = cond.get("npc_id")
+            if tid not in npc_map:
+                errors.append("[world:region:%s] unlock BeatNpc references unknown npc_id %r" % (rid, tid))
+        elif kind == "RegionWinsAtLeast":
+            trid = cond.get("region_id")
+            if trid not in region_map:
+                errors.append("[world:region:%s] unlock RegionWinsAtLeast references unknown region_id %r" % (rid, trid))
+        elif kind == "WinTournament":
+            ttid = cond.get("tournament_id")
+            if ttid not in ("passiflora_high_stakes", "beauclair_tournament"):
+                errors.append("[world:region:%s] unlock WinTournament references unknown tournament_id %r" % (rid, ttid))
+        elif kind in ("AnyOf", "AllOf"):
+            for sub in cond.get("conditions", []):
+                check_unlock(rid, sub)
+
+    for rid, r in region_map.items():
+        check_unlock(rid, r.get("unlock"))
+
+    for key in sorted(i18n_keys):
+        if key.startswith("npc."):
+            parts = key.split(".")
+            if len(parts) != 3 or parts[1] not in npc_map or parts[2] not in ("name", "role"):
+                errors.append("[i18n:orphan] stale or malformed npc i18n key %r" % key)
+
     for sh in shops:
         shid = sh["id"]
         if sh.get("name_key") not in i18n_keys:

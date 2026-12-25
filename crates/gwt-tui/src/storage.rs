@@ -11,7 +11,9 @@ use crate::data::{Locale, Result};
 use crate::input::{AnimSpeed, ControlConfig, PassConfirmMode};
 use crate::renderer::halfblock::GraphicsMode;
 use crate::theme::ThemeId;
-use gwt_core::{AchievementTracker, CareerState, CustomPuzzle, DailyScore, ReplayRecord};
+use gwt_core::{
+    AchievementTracker, CareerState, CustomPuzzle, DailyScore, DeckList, Faction, ReplayRecord,
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -36,6 +38,8 @@ pub struct ProgressRecord {
     pub achievements: AchievementTracker,
     #[serde(default)]
     pub workshop_puzzles: Vec<CustomPuzzle>,
+    #[serde(default)]
+    pub free_decks: BTreeMap<Faction, DeckList>,
 }
 
 const fn default_progress_schema() -> u8 {
@@ -51,6 +55,7 @@ impl Default for ProgressRecord {
             daily_scores: BTreeMap::new(),
             achievements: AchievementTracker::default(),
             workshop_puzzles: Vec::new(),
+            free_decks: BTreeMap::new(),
         }
     }
 }
@@ -69,6 +74,8 @@ pub struct SettingsRecord {
     pub pass_confirm_mode: PassConfirmMode,
     #[serde(default)]
     pub controls: ControlConfig,
+    #[serde(default)]
+    pub free_mode: bool,
 }
 
 const fn default_locale() -> Locale {
@@ -84,6 +91,7 @@ impl Default for SettingsRecord {
             anim_speed: AnimSpeed::Normal,
             pass_confirm_mode: PassConfirmMode::Both,
             controls: ControlConfig::default(),
+            free_mode: false,
         }
     }
 }

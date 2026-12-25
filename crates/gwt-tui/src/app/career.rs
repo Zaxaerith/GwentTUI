@@ -11,16 +11,19 @@ use crate::data::{Data, Locale, pick4};
 use crate::input::{InputAction, PromptGlyphs};
 use crate::renderer::halfblock::{
     GraphicsMode, SpriteBackdrop, compute_sprite_viewport, render_portrait_box,
-    render_sprite_halfblock, sample_edge_color,
+    render_sprite_halfblock,
 };
+use crate::renderer::px3::Sprite;
 use crate::renderer::sprite_loader::Sprites;
+use crate::storage::ProgressRecord;
 use crate::theme::ThemePalette;
 use crate::widgets::button_bar::{
     ButtonOrientation, ButtonSpec, HitRect, hover_index, render_button_bar,
 };
 use crate::widgets::{
     centered_rect, draw_centered_text, draw_row_with_right_badge, draw_text_clipped, fill_rect,
-    format_progress_bar, render_panel, render_panel_styled, truncate_ellipsis, wrap_text_width,
+    format_progress_bar, render_panel, render_panel_styled, render_panel_with_mode_pill,
+    truncate_ellipsis, wrap_text_width,
 };
 use gwt_core::{CareerState, DeckValidator, Faction, TournamentId};
 use ratatui::{
@@ -28,6 +31,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Position, Rect},
     style::{Modifier, Style},
 };
+use unicode_width::UnicodeWidthStr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CareerTab {
@@ -76,6 +80,7 @@ impl CareerTab {
 
 #[derive(Debug, Default, Clone)]
 pub struct CareerHitMap {
+    pub mode_pill: Option<HitRect>,
     pub tab_rects: Vec<(HitRect, usize)>,
     pub map_pin_rects: Vec<(HitRect, usize)>,
     pub region_rects: Vec<(HitRect, usize)>,
@@ -86,12 +91,17 @@ pub struct CareerHitMap {
 
 pub enum CareerEvent {
     LaunchNpcMatch(String),
+    LaunchFreeNpcMatch {
+        npc_id: String,
+        tournament_id: Option<TournamentId>,
+    },
     LaunchTournamentRound {
         tournament_id: TournamentId,
         npc_id: String,
     },
     OpenDeckBuilder,
     OpenCollection,
+    ToggleFreeMode,
     SaveCareer,
     ResetCareer,
     Back,
@@ -104,10 +114,12 @@ pub struct CareerUiState {
     pub list_cursor: usize,
     pub list_scroll: usize,
     pub tournament_idx: usize,
+    pub free_tourney_round: usize,
     pub focus_buttons: bool,
     pub button_cursor: usize,
     pub hovered_tab: Option<usize>,
     pub hovered_map_pin: Option<usize>,
+    pub hovered_mode_pill: bool,
     pub confirm_reset_open: bool,
     pub confirm_reset_cursor: usize,
     pub notice: Option<String>,
@@ -123,6 +135,7 @@ impl CareerUiState {
         &mut self,
         action: InputAction,
         career: &mut CareerState,
+        free_mode: bool,
         data: &Data,
         locale: Locale,
     ) -> Option<CareerEvent> {
@@ -147,7 +160,13 @@ impl CareerUiState {
             return None;
         }
 
-        let region_count = data.world.regions.len().max(1);
+        let region_count = data.world.regions.len();
+        if region_count == 0 {
+            if matches!(action, InputAction::Cancel | InputAction::Quit) {
+                return Some(CareerEvent::Back);
+            }
+            return None;
+        }
         let cur_region = &data.world.regions[self.region_idx % region_count];
         let item_count = match self.tab() {
             CareerTab::WorldNpcs => cur_region.npcs.len(),
@@ -163,7 +182,7 @@ impl CareerUiState {
                 self.list_scroll = 0;
                 self.focus_buttons = false;
             }
-            InputAction::NextTab => {
+            InputAction::NextTab | InputAction::Inspect => {
                 self.tab_idx = (self.tab_idx + 1) % CareerTab::ALL.len();
                 self.list_cursor = 0;
                 self.list_scroll = 0;
@@ -173,8 +192,18 @@ impl CareerUiState {
                 if self.focus_buttons {
                     self.button_cursor = (self.button_cursor + 4) % 5;
                 } else if self.tab() == CareerTab::Tournaments {
-                    let tlen = data.world.tournaments.len().max(1);
-                    self.tournament_idx = (self.tournament_idx + tlen - 1) % tlen;
+                    if free_mode {
+                        let rlen = data
+                            .world
+                            .tournaments
+                            .get(self.tournament_idx)
+                            .map(|t| t.rounds.len().max(1))
+                            .unwrap_or(4);
+                        self.free_tourney_round = (self.free_tourney_round + rlen - 1) % rlen;
+                    } else {
+                        let tlen = data.world.tournaments.len().max(1);
+                        self.tournament_idx = (self.tournament_idx + tlen - 1) % tlen;
+                    }
                 } else {
                     self.region_idx = (self.region_idx + region_count - 1) % region_count;
                     self.list_cursor = 0;
@@ -185,8 +214,18 @@ impl CareerUiState {
                 if self.focus_buttons {
                     self.button_cursor = (self.button_cursor + 1) % 5;
                 } else if self.tab() == CareerTab::Tournaments {
-                    let tlen = data.world.tournaments.len().max(1);
-                    self.tournament_idx = (self.tournament_idx + 1) % tlen;
+                    if free_mode {
+                        let rlen = data
+                            .world
+                            .tournaments
+                            .get(self.tournament_idx)
+                            .map(|t| t.rounds.len().max(1))
+                            .unwrap_or(4);
+                        self.free_tourney_round = (self.free_tourney_round + 1) % rlen;
+                    } else {
+                        let tlen = data.world.tournaments.len().max(1);
+                        self.tournament_idx = (self.tournament_idx + 1) % tlen;
+                    }
                 } else {
                     self.region_idx = (self.region_idx + 1) % region_count;
                     self.list_cursor = 0;
@@ -220,18 +259,32 @@ impl CareerUiState {
                 }
             }
             InputAction::PagePrev => {
-                self.list_cursor = self.list_cursor.saturating_sub(6);
+                if self.tab() == CareerTab::Tournaments {
+                    self.tournament_idx = self.tournament_idx.saturating_sub(1);
+                } else {
+                    self.list_cursor = self.list_cursor.saturating_sub(6);
+                }
             }
             InputAction::PageNext => {
                 if item_count > 0 {
-                    self.list_cursor = (self.list_cursor + 6).min(item_count - 1);
+                    if self.tab() == CareerTab::Tournaments {
+                        self.tournament_idx = (self.tournament_idx + 1).min(item_count - 1);
+                    } else {
+                        self.list_cursor = (self.list_cursor + 6).min(item_count - 1);
+                    }
                 }
             }
             InputAction::Confirm => {
                 if self.focus_buttons {
-                    return self.trigger_button(self.button_cursor, career, data, locale);
+                    return self.trigger_button(
+                        self.button_cursor,
+                        career,
+                        free_mode,
+                        data,
+                        locale,
+                    );
                 }
-                return self.activate_primary(career, data, locale);
+                return self.activate_primary(career, free_mode, data, locale);
             }
             InputAction::Cancel | InputAction::Quit => return Some(CareerEvent::Back),
             _ => {}
@@ -242,11 +295,16 @@ impl CareerUiState {
     pub fn handle_hover(&mut self, pos: Position) {
         self.hovered_tab = None;
         self.hovered_map_pin = None;
+        self.hovered_mode_pill = false;
 
         if self.confirm_reset_open {
             if let Some(i) = hover_index(&self.hits.modal_buttons, pos) {
                 self.confirm_reset_cursor = i;
             }
+            return;
+        }
+        if self.hits.mode_pill.is_some_and(|r| r.contains(pos)) {
+            self.hovered_mode_pill = true;
             return;
         }
         for &(r, idx) in &self.hits.tab_rects {
@@ -299,15 +357,19 @@ impl CareerUiState {
         &mut self,
         pos: Position,
         career: &mut CareerState,
+        free_mode: bool,
         data: &Data,
         locale: Locale,
     ) -> Option<CareerEvent> {
         if self.confirm_reset_open {
             if let Some(i) = hover_index(&self.hits.modal_buttons, pos) {
                 self.confirm_reset_cursor = i;
-                return self.handle_action(InputAction::Confirm, career, data, locale);
+                return self.handle_action(InputAction::Confirm, career, free_mode, data, locale);
             }
             return None;
+        }
+        if self.hits.mode_pill.is_some_and(|r| r.contains(pos)) {
+            return Some(CareerEvent::ToggleFreeMode);
         }
         for &(r, idx) in &self.hits.tab_rects {
             if r.contains(pos) {
@@ -355,14 +417,14 @@ impl CareerUiState {
             }
             self.focus_buttons = false;
             if already_focused {
-                return self.activate_primary(career, data, locale);
+                return self.activate_primary(career, free_mode, data, locale);
             }
             return None;
         }
         if let Some(i) = hover_index(&self.hits.button_rects, pos) {
             self.button_cursor = i;
             self.focus_buttons = true;
-            return self.trigger_button(i, career, data, locale);
+            return self.trigger_button(i, career, free_mode, data, locale);
         }
         None
     }
@@ -371,16 +433,30 @@ impl CareerUiState {
         &mut self,
         idx: usize,
         career: &mut CareerState,
+        free_mode: bool,
         data: &Data,
         locale: Locale,
     ) -> Option<CareerEvent> {
         match idx {
-            0 => self.activate_primary(career, data, locale),
+            0 => self.activate_primary(career, free_mode, data, locale),
             1 => Some(CareerEvent::OpenDeckBuilder),
             2 => Some(CareerEvent::OpenCollection),
             3 => {
-                self.confirm_reset_open = true;
-                self.confirm_reset_cursor = 0;
+                if free_mode {
+                    self.notice = Some(
+                        pick4(
+                            locale,
+                            "自由模式下不可重置生涯档案，请先按 [F] 切回生涯模式",
+                            "自由模式下不可重置生涯檔案，請先按 [F] 切回生涯模式",
+                            "Career reset is disabled in Free Mode (press [F] for Career)",
+                            "フリーモード中はキャリア初期化できません（[F]で切替）",
+                        )
+                        .to_string(),
+                    );
+                } else {
+                    self.confirm_reset_open = true;
+                    self.confirm_reset_cursor = 0;
+                }
                 None
             }
             _ => Some(CareerEvent::Back),
@@ -390,12 +466,20 @@ impl CareerUiState {
     fn activate_primary(
         &mut self,
         career: &mut CareerState,
+        free_mode: bool,
         data: &Data,
         locale: Locale,
     ) -> Option<CareerEvent> {
         let region = data.world.regions.get(self.region_idx)?;
         match self.tab() {
             CareerTab::WorldNpcs => {
+                let npc = region.npcs.get(self.list_cursor)?;
+                if free_mode {
+                    return Some(CareerEvent::LaunchFreeNpcMatch {
+                        npc_id: npc.id.clone(),
+                        tournament_id: None,
+                    });
+                }
                 if !career.is_region_unlocked(&region.id, &data.world) {
                     self.notice = Some(
                         pick4(
@@ -409,7 +493,6 @@ impl CareerUiState {
                     );
                     return None;
                 }
-                let npc = region.npcs.get(self.list_cursor)?;
                 // Verify player's active career deck is legal before challenging
                 let deck = career
                     .saved_decks
@@ -435,6 +518,19 @@ impl CareerUiState {
                 Some(CareerEvent::LaunchNpcMatch(npc.id.clone()))
             }
             CareerTab::Shop => {
+                if free_mode {
+                    self.notice = Some(
+                        pick4(
+                            locale,
+                            "自由模式已免费开放全 185 卡，无需购卡（按 [F] 切回生涯模式交易）",
+                            "自由模式已免費開放全 185 卡，無需購卡（按 [F] 切回生涯模式交易）",
+                            "All 185 cards are open in Free Mode (press [F] to trade in Career)",
+                            "フリーモードは全185枚開放済です（取引は [F] でキャリア切替）",
+                        )
+                        .to_string(),
+                    );
+                    return None;
+                }
                 if !career.is_region_unlocked(&region.id, &data.world) {
                     self.notice = Some(
                         pick4(
@@ -470,10 +566,22 @@ impl CareerUiState {
                 self.region_idx = self.list_cursor % data.world.regions.len().max(1);
                 self.tab_idx = 0;
                 self.list_cursor = 0;
+                self.list_scroll = 0;
                 None
             }
             CareerTab::Tournaments => {
                 let tourney = data.world.tournaments.get(self.tournament_idx)?;
+                if free_mode {
+                    let rlen = tourney.rounds.len();
+                    if rlen == 0 {
+                        return None;
+                    }
+                    let rdef = &tourney.rounds[self.free_tourney_round % rlen];
+                    return Some(CareerEvent::LaunchFreeNpcMatch {
+                        npc_id: rdef.npc_id.clone(),
+                        tournament_id: Some(tourney.id),
+                    });
+                }
                 if !career.is_region_unlocked(&tourney.region_id, &data.world) {
                     self.notice = Some(
                         pick4(
@@ -528,6 +636,9 @@ impl CareerUiState {
         frame: &mut Frame,
         area: Rect,
         career: &CareerState,
+        progress: &ProgressRecord,
+        active_free_faction: Faction,
+        free_mode: bool,
         data: &Data,
         sprites: &Sprites,
         locale: Locale,
@@ -551,34 +662,47 @@ impl CareerUiState {
             ])
             .split(area);
 
-        // Top tab bar + crowns / collection status
+        // Top tab bar + crowns / collection status + clickable Free Mode pill
         let guide = career.miraculous_guide(&data.catalog, &data.world);
         let collected = guide
             .total_collectible
             .saturating_sub(guide.total_missing_collectible);
-        let header_title = format!(
-            "{}  |  {} Cr  |  {}: {}/{}  |  NPC: {}/{}",
+        let header_title = if free_mode {
             pick4(
                 locale,
-                "大陆巡礼生涯",
-                "大陸巡禮生涯",
-                "Continent Career",
-                "大陸キャリア"
-            ),
-            career.crowns,
-            pick4(locale, "收藏", "收藏", "Cards", "収集"),
-            collected,
-            guide.total_collectible,
-            career.defeated_npcs.len(),
-            data.world.all_npcs().len()
-        );
-        let tab_inner = render_panel(
+                "自由大陆切磋 [不计生涯解锁/克朗/成就]",
+                "自由大陸切磋 [不計生涯解鎖/克朗/成就]",
+                "Free Continent Sparring [Career Untouched]",
+                "フリー大陸対戦 [キャリア/実績未反映]",
+            )
+            .to_string()
+        } else {
+            format!(
+                "{} | {}Cr | {}/{} | NPC {}/{}",
+                pick4(
+                    locale,
+                    "大陆巡礼生涯",
+                    "大陸巡禮生涯",
+                    "Continent Career",
+                    "大陸キャリア"
+                ),
+                career.crowns,
+                collected,
+                guide.total_collectible,
+                career.defeated_npcs.len(),
+                data.world.all_npcs().len()
+            )
+        };
+        let (tab_inner, mode_pill) = render_panel_with_mode_pill(
             frame.buffer_mut(),
             outer[0],
             Some(&header_title),
-            false,
+            free_mode,
+            self.hovered_mode_pill,
+            locale,
             theme,
         );
+        self.hits.mode_pill = mode_pill;
         if tab_inner.width > 0 && tab_inner.height > 0 {
             let tw = (tab_inner.width / 4).max(10);
             for (i, tab) in CareerTab::ALL.iter().enumerate() {
@@ -624,6 +748,7 @@ impl CareerUiState {
             frame,
             body[0],
             career,
+            free_mode,
             data,
             sprites,
             locale,
@@ -637,6 +762,9 @@ impl CareerUiState {
                     frame,
                     body[1],
                     career,
+                    progress,
+                    active_free_faction,
+                    free_mode,
                     data,
                     sprites,
                     locale,
@@ -649,6 +777,7 @@ impl CareerUiState {
                     frame,
                     body[1],
                     career,
+                    free_mode,
                     data,
                     sprites,
                     locale,
@@ -660,7 +789,9 @@ impl CareerUiState {
                 self.render_guide_pane(frame, body[1], &guide, data, locale, theme);
             }
             CareerTab::Tournaments => {
-                self.render_tournaments_pane(frame, body[1], career, data, locale, theme);
+                self.render_tournaments_pane(
+                    frame, body[1], career, free_mode, data, locale, theme,
+                );
             }
         }
 
@@ -709,7 +840,7 @@ impl CareerUiState {
             ButtonSpec::new(primary_lbl, theme.hero_gold),
             ButtonSpec::new(b1, theme.accent),
             ButtonSpec::new(b2, theme.buff_green),
-            ButtonSpec::new(b3, theme.debuff_red),
+            ButtonSpec::new(b3, theme.debuff_red).enabled(!free_mode),
             ButtonSpec::new(b4, theme.border),
         ];
         self.hits.button_rects = render_button_bar(
@@ -800,6 +931,7 @@ impl CareerUiState {
         frame: &mut Frame,
         area: Rect,
         career: &CareerState,
+        free_mode: bool,
         data: &Data,
         sprites: &Sprites,
         locale: Locale,
@@ -819,165 +951,240 @@ impl CareerUiState {
             false,
             theme,
         );
-        let split = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([Constraint::Min(8), Constraint::Length(8)])
-            .split(inner);
-
-        // Render HD continent_map.px directly to Buffer with seamless ocean master fill
-        // and aspect-preserved viewport so all 6 region pins land precisely on the landmasses.
-        let map_rect = split[0];
+        let map_sp = sprites.continent_map();
+        let (frame_rect, drawn_map_rect, reg_box) =
+            compute_map_layout(inner, map_sp, graphics_mode);
+        let map_strip = Rect::new(inner.x, inner.y, inner.width, frame_rect.height);
         let buf = frame.buffer_mut();
-        let drawn_map_rect = if graphics_mode == GraphicsMode::Halfblock
-            && let Some(map_sp) = sprites.continent_map()
+
+        // Warm parchment/oak backing around the framed chart (never solid ocean-blue bands!)
+        fill_rect(
+            buf,
+            map_strip,
+            Style::default().fg(theme.text).bg(theme.board_mat),
+        );
+
+        // Tight antique-bronze single-line frame around the aspect-matched sea chart
+        if frame_rect.width >= 2 && frame_rect.height >= 2 {
+            let x0 = frame_rect.x;
+            let x1 = frame_rect.x + frame_rect.width - 1;
+            let y0 = frame_rect.y;
+            let y1 = frame_rect.y + frame_rect.height - 1;
+            let fstyle = Style::default().fg(theme.border).bg(theme.board_mat);
+            buf[(x0, y0)].set_symbol("┌").set_style(fstyle);
+            buf[(x1, y0)].set_symbol("┐").set_style(fstyle);
+            buf[(x0, y1)].set_symbol("└").set_style(fstyle);
+            buf[(x1, y1)].set_symbol("┘").set_style(fstyle);
+            for x in (x0 + 1)..x1 {
+                buf[(x, y0)].set_symbol("─").set_style(fstyle);
+                buf[(x, y1)].set_symbol("─").set_style(fstyle);
+            }
+            for y in (y0 + 1)..y1 {
+                buf[(x0, y)].set_symbol("│").set_style(fstyle);
+                buf[(x1, y)].set_symbol("│").set_style(fstyle);
+            }
+        }
+
+        if graphics_mode == GraphicsMode::Halfblock
+            && let Some(sp) = map_sp
+            && drawn_map_rect.width > 0
+            && drawn_map_rect.height > 0
         {
-            let ocean_bg = sample_edge_color(map_sp, theme.board_mat);
             render_sprite_halfblock(
                 buf,
-                map_rect,
-                map_sp,
-                SpriteBackdrop::Solid(ocean_bg),
+                drawn_map_rect,
+                sp,
+                SpriteBackdrop::EdgeClamp(theme.board_mat),
                 theme,
                 false,
             );
-            compute_sprite_viewport(map_rect, map_sp, false)
-        } else {
+        } else if drawn_map_rect.width > 0 && drawn_map_rect.height > 0 {
             fill_rect(
                 buf,
-                map_rect,
+                drawn_map_rect,
                 Style::default().fg(theme.text).bg(theme.board_mat),
             );
             draw_centered_text(
                 buf,
-                map_rect,
-                map_rect.y + map_rect.height / 2,
+                drawn_map_rect,
+                drawn_map_rect.y + drawn_map_rect.height / 2,
                 "[THE CONTINENT MAP — TextOnly]",
                 Style::default().fg(theme.text_dim).bg(theme.board_mat),
             );
-            map_rect
-        };
+        }
 
-        // Paint 6 region anchor markers directly onto Buffer aligned to drawn_map_rect
-        for (i, reg) in data.world.regions.iter().enumerate() {
-            if drawn_map_rect.width < 4 || drawn_map_rect.height < 3 {
-                break;
-            }
-            let ax = drawn_map_rect.x
-                + ((u32::from(reg.anchor.x.min(100))
-                    * u32::from(drawn_map_rect.width.saturating_sub(1)))
-                    / 100) as u16;
-            let ay = drawn_map_rect.y
-                + ((u32::from(reg.anchor.y.min(100))
-                    * u32::from(drawn_map_rect.height.saturating_sub(1)))
-                    / 100) as u16;
-            let unlocked = career.is_region_unlocked(&reg.id, &data.world);
-            let selected = i == self.region_idx;
-            let hovered = self.hovered_map_pin == Some(i);
-            let (sym, fg, bg) = if selected || hovered {
-                ("◎", theme.bg, theme.hero_gold)
-            } else if unlocked {
-                ("●", theme.buff_green, theme.panel_bg)
-            } else {
-                ("×", theme.debuff_red, theme.panel_bg)
-            };
-            buf[(ax, ay)]
-                .set_symbol(sym)
-                .set_style(Style::default().fg(fg).bg(bg).add_modifier(Modifier::BOLD));
-
-            // Generous 3x1 clickable/hoverable hit box centered on pin
-            let pin_x = ax.saturating_sub(1).max(map_rect.x);
-            let pin_w = 3u16.min((map_rect.x + map_rect.width).saturating_sub(pin_x));
-            self.hits
-                .map_pin_rects
-                .push((Rect::new(pin_x, ay, pin_w, 1), i));
-
-            if selected || hovered {
+        // Paint 6 region anchor markers aligned 100% to drawn_map_rect.
+        // Pass 1: base pins; Pass 2: selected / hovered pin + CJK-safe floating label on top.
+        if drawn_map_rect.width >= 4 && drawn_map_rect.height >= 3 {
+            let mut highlighted = Vec::new();
+            for (i, reg) in data.world.regions.iter().enumerate() {
                 let tag = format!(" {} ", data.tr(locale, &reg.name_key));
-                let tag_w = (tag.chars().count() as u16).min(map_rect.width);
-                let lx = ax
-                    .saturating_sub(2)
-                    .min(map_rect.x + map_rect.width.saturating_sub(tag_w.max(8)));
-                let ly = if ay > map_rect.y { ay - 1 } else { ay + 1 };
-                if ly < map_rect.y + map_rect.height {
+                let (ax, ay, tag_rect) =
+                    compute_map_pin_and_tag(drawn_map_rect, reg.anchor.x, reg.anchor.y, &tag);
+                let unlocked = free_mode || career.is_region_unlocked(&reg.id, &data.world);
+                let selected = i == self.region_idx;
+                let hovered = self.hovered_map_pin == Some(i);
+
+                let pin_x = ax.saturating_sub(1).max(drawn_map_rect.x);
+                let pin_w =
+                    3u16.min((drawn_map_rect.x + drawn_map_rect.width).saturating_sub(pin_x));
+                self.hits
+                    .map_pin_rects
+                    .push((Rect::new(pin_x, ay, pin_w, 1), i));
+
+                if selected || hovered {
+                    highlighted.push((i, hovered, ax, ay, tag, tag_rect));
+                } else {
+                    let (sym, fg, bg) = if unlocked {
+                        ("●", theme.buff_green, theme.panel_bg)
+                    } else {
+                        ("×", theme.debuff_red, theme.panel_bg)
+                    };
+                    buf[(ax, ay)]
+                        .set_symbol(sym)
+                        .set_style(Style::default().fg(fg).bg(bg).add_modifier(Modifier::BOLD));
+                }
+            }
+
+            // Ensure hovered pin renders last (on top of selected pin if distinct)
+            highlighted.sort_by_key(|&(_, hovered, _, _, _, _)| hovered);
+            for (i, _, ax, ay, tag, tag_rect) in highlighted {
+                buf[(ax, ay)].set_symbol("◎").set_style(
+                    Style::default()
+                        .fg(theme.bg)
+                        .bg(theme.hero_gold)
+                        .add_modifier(Modifier::BOLD),
+                );
+                if let Some(tr) = tag_rect {
                     draw_text_clipped(
                         buf,
-                        map_rect,
-                        lx,
-                        ly,
+                        drawn_map_rect,
+                        tr.x,
+                        tr.y,
                         &tag,
                         Style::default()
                             .fg(theme.select_fg)
                             .bg(theme.select_bg)
                             .add_modifier(Modifier::BOLD),
                     );
-                    self.hits
-                        .map_pin_rects
-                        .push((Rect::new(lx, ly, tag_w.max(4), 1), i));
+                    self.hits.map_pin_rects.push((tr, i));
                 }
             }
         }
 
-        // Bottom 6-region quick selector list
-        let reg_box = split[1];
-        for (i, reg) in data.world.regions.iter().enumerate() {
-            let y = reg_box.y + i as u16;
-            if y >= reg_box.y + reg_box.height {
-                break;
-            }
-            let r = Rect::new(reg_box.x, y, reg_box.width, 1);
-            let unlocked = career.is_region_unlocked(&reg.id, &data.world);
-            let sel = i == self.region_idx;
-            let wins = career.region_unique_wins(&reg.id, &data.world);
-            let total = reg.npcs.len();
-            let st = if sel {
-                Style::default()
-                    .fg(theme.select_fg)
-                    .bg(theme.select_bg)
-                    .add_modifier(Modifier::BOLD)
-            } else if unlocked {
-                Style::default().fg(theme.text).bg(theme.panel_bg)
-            } else {
-                Style::default().fg(theme.text_dim).bg(theme.panel_bg)
-            };
-            fill_rect(buf, r, st);
-            let badge = if unlocked {
-                format!("{wins}/{total} NPC")
-            } else {
-                pick4(locale, "[未解锁]", "[未解鎖]", "[LOCKED]", "[未開放]").to_string()
-            };
-            let prefix = if sel { "▸ " } else { "  " };
-            draw_row_with_right_badge(
-                buf,
-                r,
-                r.x,
-                &format!("{prefix}{}", data.tr(locale, &reg.name_key)),
-                st,
-                &badge,
-                Style::default()
-                    .fg(if unlocked {
-                        theme.buff_green
-                    } else {
-                        theme.debuff_red
-                    })
-                    .bg(if sel { theme.select_bg } else { theme.panel_bg }),
-            );
-            self.hits.region_rects.push((r, i));
-        }
+        // Bottom region legend + 6-region quick selector + optional lore + notice
+        if reg_box.width > 0 && reg_box.height > 0 {
+            let mut cur_y = reg_box.y;
+            let bottom_end = reg_box.y + reg_box.height;
+            let notice_reserved = u16::from(self.notice.is_some() && reg_box.height >= 7);
+            let content_end = bottom_end.saturating_sub(notice_reserved);
 
-        if let Some(msg) = &self.notice
-            && reg_box.height >= 7
-        {
-            draw_text_clipped(
-                buf,
-                reg_box,
-                reg_box.x,
-                reg_box.y + reg_box.height - 1,
-                msg,
-                Style::default()
-                    .fg(theme.hero_gold)
-                    .bg(theme.panel_bg)
-                    .add_modifier(Modifier::BOLD),
-            );
+            if content_end.saturating_sub(cur_y) >= 8 {
+                let legend = pick4(
+                    locale,
+                    "◎ 当前选中   ● 已解锁   × 未解锁",
+                    "◎ 當前選中   ● 已解鎖   × 未解鎖",
+                    "◎ Selected   ● Unlocked   × Locked",
+                    "◎ 選択中   ● 開放済   × 未開放",
+                );
+                draw_centered_text(
+                    buf,
+                    reg_box,
+                    cur_y,
+                    legend,
+                    Style::default().fg(theme.text_dim).bg(theme.panel_bg),
+                );
+                cur_y += 1;
+            }
+
+            for (i, reg) in data.world.regions.iter().enumerate() {
+                if cur_y >= content_end {
+                    break;
+                }
+                let r = Rect::new(reg_box.x, cur_y, reg_box.width, 1);
+                let unlocked = free_mode || career.is_region_unlocked(&reg.id, &data.world);
+                let sel = i == self.region_idx;
+                let wins = career.region_unique_wins(&reg.id, &data.world);
+                let total = reg.npcs.len();
+                let st = if sel {
+                    Style::default()
+                        .fg(theme.select_fg)
+                        .bg(theme.select_bg)
+                        .add_modifier(Modifier::BOLD)
+                } else if unlocked {
+                    Style::default().fg(theme.text).bg(theme.panel_bg)
+                } else {
+                    Style::default().fg(theme.text_dim).bg(theme.panel_bg)
+                };
+                fill_rect(buf, r, st);
+                let badge = if free_mode {
+                    format!(
+                        "[{}] {total} NPC",
+                        pick4(locale, "自由", "自由", "FREE", "自由")
+                    )
+                } else if unlocked {
+                    format!("{wins}/{total} NPC")
+                } else {
+                    pick4(locale, "[未解锁]", "[未解鎖]", "[LOCKED]", "[未開放]").to_string()
+                };
+                let prefix = if sel { "▸ " } else { "  " };
+                draw_row_with_right_badge(
+                    buf,
+                    r,
+                    r.x,
+                    &format!("{prefix}{}", data.tr(locale, &reg.name_key)),
+                    st,
+                    &badge,
+                    Style::default()
+                        .fg(if unlocked {
+                            theme.buff_green
+                        } else {
+                            theme.debuff_red
+                        })
+                        .bg(if sel { theme.select_bg } else { theme.panel_bg }),
+                );
+                self.hits.region_rects.push((r, i));
+                cur_y += 1;
+            }
+
+            // Fill remaining breathing room with selected region's lore summary
+            if cur_y + 1 < content_end
+                && let Some(sel_reg) = data.world.regions.get(self.region_idx)
+            {
+                cur_y += 1;
+                let desc_key = format!("region.{}.desc", sel_reg.id);
+                let desc = data.tr(locale, &desc_key);
+                for line in wrap_text_width(desc, reg_box.width.saturating_sub(2) as usize) {
+                    if cur_y >= content_end {
+                        break;
+                    }
+                    draw_text_clipped(
+                        buf,
+                        reg_box,
+                        reg_box.x + 1,
+                        cur_y,
+                        &line,
+                        Style::default().fg(theme.text_dim).bg(theme.panel_bg),
+                    );
+                    cur_y += 1;
+                }
+            }
+
+            if let Some(msg) = &self.notice
+                && notice_reserved > 0
+            {
+                draw_text_clipped(
+                    buf,
+                    reg_box,
+                    reg_box.x,
+                    bottom_end - 1,
+                    msg,
+                    Style::default()
+                        .fg(theme.hero_gold)
+                        .bg(theme.panel_bg)
+                        .add_modifier(Modifier::BOLD),
+                );
+            }
         }
     }
 
@@ -987,6 +1194,9 @@ impl CareerUiState {
         frame: &mut Frame,
         area: Rect,
         career: &CareerState,
+        progress: &ProgressRecord,
+        active_free_faction: Faction,
+        free_mode: bool,
         data: &Data,
         sprites: &Sprites,
         locale: Locale,
@@ -996,7 +1206,7 @@ impl CareerUiState {
         let Some(region) = data.world.regions.get(self.region_idx) else {
             return;
         };
-        let unlocked = career.is_region_unlocked(&region.id, &data.world);
+        let unlocked = free_mode || career.is_region_unlocked(&region.id, &data.world);
         let title = format!(
             "{} ({} NPC, {} {})",
             data.tr(locale, &region.name_key),
@@ -1297,23 +1507,48 @@ impl CareerUiState {
             }
         }
 
-        // Bottom section: Player active career deck validity summary
+        // Bottom section: Player active career (or Free Mode) deck validity summary
         let deck_bar = split[2];
         let deck_inner = render_panel_styled(
             frame.buffer_mut(),
             deck_bar,
             None,
             theme.panel_bg,
-            theme.border,
+            if free_mode {
+                theme.buff_green
+            } else {
+                theme.border
+            },
             false,
             theme,
         );
-        let active_deck = career
-            .saved_decks
-            .get(&career.active_faction)
-            .cloned()
-            .unwrap_or_else(|| data.starter_deck.clone());
-        let val_res = DeckValidator::validate(&active_deck, &data.catalog, Some(&career.inventory));
+        let (display_fac, active_deck) = if free_mode {
+            let deck = progress
+                .free_decks
+                .get(&active_free_faction)
+                .filter(|d| DeckValidator::validate(d, &data.catalog, None).is_ok())
+                .cloned()
+                .or_else(|| {
+                    data.presets_for_faction(active_free_faction)
+                        .first()
+                        .map(|&pi| data.presets[pi].deck.clone())
+                })
+                .unwrap_or_else(|| data.starter_deck.clone());
+            (deck.faction, deck)
+        } else {
+            let deck = career
+                .saved_decks
+                .get(&career.active_faction)
+                .cloned()
+                .unwrap_or_else(|| data.starter_deck.clone());
+            (career.active_faction, deck)
+        };
+        let inv = if free_mode {
+            None
+        } else {
+            Some(&career.inventory)
+        };
+        let val_res = DeckValidator::validate(&active_deck, &data.catalog, inv);
         let (unit_cnt, spec_cnt) =
             active_deck
                 .cards
@@ -1327,38 +1562,61 @@ impl CareerUiState {
                 });
         let left_deck_txt = format!(
             "{}: {} ({}U/{}S)",
-            pick4(
-                locale,
-                "当前出战牌组",
-                "當前出戰牌組",
-                "Active Deck",
-                "使用デッキ"
-            ),
-            data.faction_name(locale, career.active_faction),
+            if free_mode {
+                pick4(
+                    locale,
+                    "自由出战牌组",
+                    "自由出戰牌組",
+                    "Free Deck",
+                    "フリーデッキ",
+                )
+            } else {
+                pick4(
+                    locale,
+                    "当前出战牌组",
+                    "當前出戰牌組",
+                    "Active Deck",
+                    "使用デッキ",
+                )
+            },
+            data.faction_name(locale, display_fac),
             unit_cnt,
             spec_cnt
         );
-        let (badge_txt, badge_col) = match val_res {
-            Ok(_) => (
+        let (badge_txt, badge_col) = if free_mode {
+            (
                 pick4(
                     locale,
-                    "[合法 ✓ · 双击/Enter 开战]",
-                    "[合法 ✓ · 雙擊/Enter 開戰]",
-                    "[VALID ✓ · Click/Enter Fight]",
-                    "[有効 ✓ · クリック/Enter 対戦]",
+                    "[自由切磋 · 不计生涯]",
+                    "[自由切磋 · 不計生涯]",
+                    "[FREE SPAR · No Career]",
+                    "[フリー · 進行未反映]",
                 ),
                 theme.buff_green,
-            ),
-            Err(_) => (
-                pick4(
-                    locale,
-                    "[牌组不合法 · 请点下方构筑]",
-                    "[牌組不合法 · 請點下方構築]",
-                    "[INVALID · Open Deck Builder]",
-                    "[無効 · デッキ構築へ]",
+            )
+        } else {
+            match val_res {
+                Ok(_) => (
+                    pick4(
+                        locale,
+                        "[合法 ✓ · 双击/Enter 开战]",
+                        "[合法 ✓ · 雙擊/Enter 開戰]",
+                        "[VALID ✓ · Click/Enter Fight]",
+                        "[有効 ✓ · クリック/Enter 対戦]",
+                    ),
+                    theme.buff_green,
                 ),
-                theme.debuff_red,
-            ),
+                Err(_) => (
+                    pick4(
+                        locale,
+                        "[牌组不合法 · 请点下方构筑]",
+                        "[牌組不合法 · 請點下方構築]",
+                        "[INVALID · Open Deck Builder]",
+                        "[無効 · デッキ構築へ]",
+                    ),
+                    theme.debuff_red,
+                ),
+            }
         };
         if deck_inner.height >= 1 {
             draw_row_with_right_badge(
@@ -1367,7 +1625,7 @@ impl CareerUiState {
                 deck_inner.x,
                 &left_deck_txt,
                 Style::default()
-                    .fg(theme.faction_color(career.active_faction))
+                    .fg(theme.faction_color(display_fac))
                     .bg(theme.panel_bg)
                     .add_modifier(Modifier::BOLD),
                 badge_txt,
@@ -1385,6 +1643,7 @@ impl CareerUiState {
         frame: &mut Frame,
         area: Rect,
         career: &CareerState,
+        free_mode: bool,
         data: &Data,
         sprites: &Sprites,
         locale: Locale,
@@ -1395,18 +1654,39 @@ impl CareerUiState {
             return;
         };
         let offers = data.world.shops_in_region(&region.id);
-        let title = format!(
-            "{} — {} ({} Cr)",
-            data.tr(locale, &region.name_key),
-            pick4(
-                locale,
-                "地区卡商",
-                "地區卡商",
-                "Regional Merchants",
-                "地域ショップ"
-            ),
-            career.crowns
-        );
+        let title = if free_mode {
+            format!(
+                "{} — {} ({})",
+                data.tr(locale, &region.name_key),
+                pick4(
+                    locale,
+                    "地区卡商",
+                    "地區卡商",
+                    "Regional Merchants",
+                    "地域ショップ"
+                ),
+                pick4(
+                    locale,
+                    "自由模式仅浏览",
+                    "自由模式僅瀏覽",
+                    "Free Mode Browse",
+                    "フリー閲覧のみ"
+                )
+            )
+        } else {
+            format!(
+                "{} — {} ({} Cr)",
+                data.tr(locale, &region.name_key),
+                pick4(
+                    locale,
+                    "地区卡商",
+                    "地區卡商",
+                    "Regional Merchants",
+                    "地域ショップ"
+                ),
+                career.crowns
+            )
+        };
         let inner = render_panel(
             frame.buffer_mut(),
             area,
@@ -1703,11 +1983,13 @@ impl CareerUiState {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_tournaments_pane(
         &mut self,
         frame: &mut Frame,
         area: Rect,
         career: &CareerState,
+        free_mode: bool,
         data: &Data,
         locale: Locale,
         theme: &ThemePalette,
@@ -1715,13 +1997,23 @@ impl CareerUiState {
         let inner = render_panel(
             frame.buffer_mut(),
             area,
-            Some(pick4(
-                locale,
-                "双 4 轮淘汰锦标赛（任意轮败北连胜清零）",
-                "雙 4 輪淘汰錦標賽（任意輪敗北連勝清零）",
-                "Dual 4-Round Elimination Tournaments",
-                "二大4回戦勝ち抜きトーナメント",
-            )),
+            Some(if free_mode {
+                pick4(
+                    locale,
+                    "双 4 轮锦标赛 [自由直挑 · ←/→选轮次 · 免报名费]",
+                    "雙 4 輪錦標賽 [自由直挑 · ←/→選輪次 · 免報名費]",
+                    "Tournaments [Free Spar · Lt/Rt Pick Round · No Fee]",
+                    "二大トーナメント [フリー対戦 · ←/→回戦選択 · 無料]",
+                )
+            } else {
+                pick4(
+                    locale,
+                    "双 4 轮淘汰锦标赛（任意轮败北连胜清零）",
+                    "雙 4 輪淘汰錦標賽（任意輪敗北連勝清零）",
+                    "Dual 4-Round Elimination Tournaments",
+                    "二大4回戦勝ち抜きトーナメント",
+                )
+            }),
             !self.focus_buttons,
             theme,
         );
@@ -1735,7 +2027,7 @@ impl CareerUiState {
             }
             let sel = !self.focus_buttons && i == self.tournament_idx;
             let prog = career.tournaments.get(&t.id).copied().unwrap_or_default();
-            let unlocked = career.is_region_unlocked(&t.region_id, &data.world);
+            let unlocked = free_mode || career.is_region_unlocked(&t.region_id, &data.world);
             let card_rect = Rect::new(inner.x, y, inner.width, 6);
             let cinner = render_panel_styled(
                 buf,
@@ -1748,7 +2040,7 @@ impl CareerUiState {
                 },
                 if sel {
                     theme.hero_gold
-                } else if prog.completed {
+                } else if free_mode || prog.completed {
                     theme.buff_green
                 } else {
                     theme.border
@@ -1778,7 +2070,20 @@ impl CareerUiState {
                     "全勢力参加可",
                 ),
             };
-            let status = if prog.completed {
+            let status = if free_mode {
+                let r_no = (self.free_tourney_round % t.rounds.len().max(1)) + 1;
+                format!(
+                    "{} R{r_no}/{}",
+                    pick4(
+                        locale,
+                        "自由直挑 · 免克朗",
+                        "自由直挑 · 免克朗",
+                        "FREE SPAR · No Fee",
+                        "フリー対戦 · 無料"
+                    ),
+                    t.rounds.len()
+                )
+            } else if prog.completed {
                 pick4(locale, "已夺冠 ★", "已奪冠 ★", "CHAMPION ★", "優勝済 ★").to_string()
             } else if prog.active {
                 format!("LIVE R{}/4", prog.current_round + 1)
@@ -1802,7 +2107,7 @@ impl CareerUiState {
                 Style::default().fg(theme.accent).bg(bg),
                 &status,
                 Style::default()
-                    .fg(if prog.completed {
+                    .fg(if free_mode || prog.completed {
                         theme.buff_green
                     } else {
                         theme.hero_gold
@@ -1813,20 +2118,22 @@ impl CareerUiState {
 
             // 4-round elimination bracket tree
             let mut bracket = Vec::new();
+            let free_r = self.free_tourney_round % t.rounds.len().max(1);
             for (ri, rdef) in t.rounds.iter().enumerate() {
                 let r_npc = data
                     .world
                     .npc(&rdef.npc_id)
                     .map(|n| data.tr(locale, &n.name_key))
                     .unwrap_or(&rdef.npc_id);
-                let mark =
-                    if prog.completed || (prog.active && ri < usize::from(prog.current_round)) {
-                        "✓"
-                    } else if prog.active && ri == usize::from(prog.current_round) {
-                        "▸"
-                    } else {
-                        "·"
-                    };
+                let mark = if free_mode {
+                    if sel && ri == free_r { "▸" } else { "·" }
+                } else if prog.completed || (prog.active && ri < usize::from(prog.current_round)) {
+                    "✓"
+                } else if prog.active && ri == usize::from(prog.current_round) {
+                    "▸"
+                } else {
+                    "·"
+                };
                 bracket.push(format!(
                     "{mark}R{}:{}",
                     ri + 1,
@@ -1860,5 +2167,93 @@ impl CareerUiState {
             self.hits.list_rects.push((card_rect, i));
             y += 7;
         }
+    }
+}
+
+/// Computes `(map_frame_rect, drawn_map_rect, bottom_list_rect)` inside the Continent Map panel
+/// so the `160:90` sea chart fits tightly inside its antique-bronze frame with zero ocean-blue
+/// letterbox bands, leaving all remaining vertical space to the region legend, list, and lore.
+pub(crate) fn compute_map_layout(
+    inner: Rect,
+    map_sp: Option<&Sprite>,
+    graphics_mode: GraphicsMode,
+) -> (Rect, Rect, Rect) {
+    if inner.width == 0 || inner.height == 0 {
+        return (Rect::default(), Rect::default(), Rect::default());
+    }
+    let min_list_h = 7u16.min(inner.height.saturating_sub(4));
+    let max_map_h = inner
+        .height
+        .saturating_sub(min_list_h)
+        .max(4.min(inner.height));
+
+    let (frame_rect, drawn_map_rect) = if inner.width >= 6 && max_map_h >= 4 {
+        let avail_w = inner.width - 2;
+        let avail_h = max_map_h - 2;
+        if graphics_mode == GraphicsMode::Halfblock
+            && let Some(sp) = map_sp
+        {
+            let vp = compute_sprite_viewport(Rect::new(0, 0, avail_w, avail_h), sp, false);
+            let frame_w = (vp.width + 2).min(inner.width);
+            let frame_h = (vp.height + 2).min(max_map_h);
+            let frame_x = inner.x + inner.width.saturating_sub(frame_w) / 2;
+            let frame = Rect::new(frame_x, inner.y, frame_w, frame_h);
+            let drawn = Rect::new(
+                frame.x + 1,
+                frame.y + 1,
+                frame.width.saturating_sub(2),
+                frame.height.saturating_sub(2),
+            );
+            (frame, drawn)
+        } else {
+            let frame_h = max_map_h.min(10);
+            let frame = Rect::new(inner.x, inner.y, inner.width, frame_h);
+            let drawn = Rect::new(
+                frame.x + 1,
+                frame.y + 1,
+                frame.width.saturating_sub(2),
+                frame.height.saturating_sub(2),
+            );
+            (frame, drawn)
+        }
+    } else {
+        let frame = Rect::new(inner.x, inner.y, inner.width, max_map_h);
+        (frame, frame)
+    };
+
+    let bottom = Rect::new(
+        inner.x,
+        inner.y + frame_rect.height,
+        inner.width,
+        inner.height.saturating_sub(frame_rect.height),
+    );
+    (frame_rect, drawn_map_rect, bottom)
+}
+
+/// Computes exact `(ax, ay)` pin coordinates and a CJK-width-aware floating label `Rect`
+/// strictly clamped inside `bounds` so edge regions like `toussaint (96, 78)` never clip.
+pub(crate) fn compute_map_pin_and_tag(
+    bounds: Rect,
+    anchor_x: u16,
+    anchor_y: u16,
+    tag: &str,
+) -> (u16, u16, Option<Rect>) {
+    let ax = bounds.x
+        + ((u32::from(anchor_x.min(100)) * u32::from(bounds.width.saturating_sub(1))) / 100) as u16;
+    let ay = bounds.y
+        + ((u32::from(anchor_y.min(100)) * u32::from(bounds.height.saturating_sub(1))) / 100)
+            as u16;
+    let tag_w = (tag.width() as u16).min(bounds.width);
+    if tag_w == 0 || bounds.height < 2 {
+        return (ax, ay, None);
+    }
+    let min_x = bounds.x;
+    let max_x = bounds.x + bounds.width.saturating_sub(tag_w);
+    let lx = ax.saturating_sub(tag_w / 2).clamp(min_x, max_x);
+    let ly = if ay > bounds.y { ay - 1 } else { ay + 1 };
+    if ly < bounds.y + bounds.height {
+        (ax, ay, Some(Rect::new(lx, ly, tag_w, 1)))
+    } else {
+        (ax, ay, None)
     }
 }

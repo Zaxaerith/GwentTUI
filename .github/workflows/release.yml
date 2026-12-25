@@ -4,6 +4,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -52,28 +53,63 @@ jobs:
             target_name: windows-x86_64
             exe_suffix: .exe
             archive_ext: zip
+            build_target: ""
+            check_arch: ""
           - os: ubuntu-latest
             target_name: linux-x86_64
             exe_suffix: ""
             archive_ext: tar.gz
-          - os: macos-latest
-            target_name: macos
+            build_target: ""
+            check_arch: ""
+          - os: ubuntu-24.04-arm
+            target_name: linux-aarch64
             exe_suffix: ""
             archive_ext: tar.gz
+            build_target: ""
+            check_arch: ""
+          - os: macos-15-intel
+            target_name: macos-x86_64
+            exe_suffix: ""
+            archive_ext: tar.gz
+            build_target: ""
+            check_arch: ""
+          - os: macos-15-intel
+            target_name: macos-aarch64
+            exe_suffix: ""
+            archive_ext: tar.gz
+            build_target: aarch64-apple-darwin
+            check_arch: arm64
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Install Linux gamepad system libraries
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libudev-dev
       - uses: dtolnay/rust-toolchain@stable
+        if: matrix.build_target == ''
+      - uses: dtolnay/rust-toolchain@stable
+        if: matrix.build_target != ''
+        with:
+          targets: ${{ matrix.build_target }}
       - uses: Swatinem/rust-cache@v2
-      - name: Build release binaries
+        with:
+          key: ${{ matrix.target_name }}
+      - name: Build native release binaries
+        if: matrix.build_target == ''
         run: |
           cargo build --release --locked -p gwt-ai --bin gwt-engine
           cargo build --release --locked -p gwt-tui --bin gwt
-      - name: Smoke test binaries and GWI v1
+      - name: Cross-compile release binaries (${{ matrix.build_target }})
+        if: matrix.build_target != ''
+        run: |
+          cargo build --release --locked --target ${{ matrix.build_target }} -p gwt-ai --bin gwt-engine
+          cargo build --release --locked --target ${{ matrix.build_target }} -p gwt-tui --bin gwt
+      - name: Smoke test native binaries and GWI v1
+        if: matrix.build_target == ''
         env:
           GWT_BIN: target/release/gwt${{ matrix.exe_suffix }}
           GWT_ENGINE_BIN: target/release/gwt-engine${{ matrix.exe_suffix }}
@@ -101,6 +137,32 @@ jobs:
           sample = run(["python", "tools/sample_gwi_bot.py"], input="gwi\nisready\nquit\n")
           assert "gwiok" in sample and "readyok" in sample, sample
           PY
+      - name: Verify cross-compiled architecture and sample GWI bot
+        if: matrix.build_target != ''
+        env:
+          GWT_BIN: target/${{ matrix.build_target }}/release/gwt${{ matrix.exe_suffix }}
+          GWT_ENGINE_BIN: target/${{ matrix.build_target }}/release/gwt-engine${{ matrix.exe_suffix }}
+          EXPECTED_ARCH: ${{ matrix.check_arch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          lipo -info "$GWT_BIN" "$GWT_ENGINE_BIN"
+          file "$GWT_BIN" "$GWT_ENGINE_BIN"
+          lipo -info "$GWT_BIN" | grep -q "$EXPECTED_ARCH"
+          lipo -info "$GWT_ENGINE_BIN" | grep -q "$EXPECTED_ARCH"
+          python - <<'PY'
+          import subprocess
+
+          result = subprocess.run(
+              ["python", "tools/sample_gwi_bot.py"],
+              input="gwi\nisready\nquit\n",
+              check=True,
+              text=True,
+              capture_output=True,
+              timeout=30,
+          )
+          assert "gwiok" in result.stdout and "readyok" in result.stdout, result.stdout
+          PY
       - name: Stage and archive Windows release
         if: runner.os == 'Windows'
         shell: pwsh
@@ -114,9 +176,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [ -n "${{ matrix.build_target }}" ]; then
+            bin_dir="target/${{ matrix.build_target }}/release"
+          else
+            bin_dir="target/release"
+          fi
           stage="dist/gwt-${{ matrix.target_name }}"
           mkdir -p "$stage"
-          cp "target/release/gwt${{ matrix.exe_suffix }}" "target/release/gwt-engine${{ matrix.exe_suffix }}" LICENSE NOTICE README.md CHANGELOG.md "$stage/"
+          cp "$bin_dir/gwt${{ matrix.exe_suffix }}" "$bin_dir/gwt-engine${{ matrix.exe_suffix }}" LICENSE NOTICE README.md CHANGELOG.md "$stage/"
           tar -czf "dist/gwt-${{ matrix.target_name }}.tar.gz" -C dist "gwt-${{ matrix.target_name }}"
       - name: Generate SHA-256 checksum
         env:
@@ -144,6 +211,13 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+      - name: Verify 10 release assets (5 archives + 5 SHA-256)
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -la release-assets
+          count="$(find release-assets -maxdepth 1 -type f | wc -l | tr -d ' ')"
+          test "$count" -eq 10
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
