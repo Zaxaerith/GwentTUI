@@ -13,12 +13,14 @@ use crate::widgets::button_bar::{
     ButtonOrientation, ButtonSpec, HitRect, hover_index, render_button_bar,
 };
 use crate::widgets::{
-    draw_centered_text, draw_row_with_right_badge, draw_text_clipped, fill_rect, render_panel,
-    render_panel_with_mode_pill, truncate_ellipsis, wrap_text_width,
+    copy_to_clipboard, draw_centered_text, draw_row_with_right_badge, draw_text_clipped, fill_rect,
+    render_panel, render_panel_with_mode_pill, truncate_ellipsis, wrap_text_width,
 };
+use crossterm::event::{KeyCode, KeyEvent};
 use gwt_core::{
-    CardDefId, CardKind, CareerState, DeckList, DeckValidator, Faction, MAX_DECK_SPECIALS,
-    MIN_DECK_UNITS,
+    CardAbility, CardDef, CardDefId, CardKind, CareerState, CombatRow, DeckList, DeckValidator,
+    Faction, MAX_DECK_SPECIALS, MIN_DECK_UNITS, NAMED_DECK_SLOTS, NamedDeckSlot, analyze_deck,
+    decode_deck_code, encode_deck_code,
 };
 use ratatui::{
     Frame,
@@ -31,10 +33,113 @@ use std::collections::BTreeMap;
 // ② Dual-Column Deck Builder
 // ---------------------------------------------------------------------------
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PoolSortMode {
+    #[default]
+    Default,
+    StrengthDesc,
+    Name,
+}
+
+impl PoolSortMode {
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Default => Self::StrengthDesc,
+            Self::StrengthDesc => Self::Name,
+            Self::Name => Self::Default,
+        }
+    }
+
+    pub const fn label(self, locale: Locale) -> &'static str {
+        match self {
+            Self::Default => pick4(locale, "默认", "預設", "Default", "標準"),
+            Self::StrengthDesc => pick4(locale, "战力↓", "戰力↓", "STR↓", "戦力↓"),
+            Self::Name => pick4(locale, "名称", "名稱", "Name", "名前"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PoolFilterMode {
+    #[default]
+    All,
+    Close,
+    Ranged,
+    Siege,
+    Hero,
+    Spy,
+    Medic,
+    Muster,
+    TightBond,
+    SpecialWeather,
+}
+
+impl PoolFilterMode {
+    pub const fn next(self) -> Self {
+        match self {
+            Self::All => Self::Close,
+            Self::Close => Self::Ranged,
+            Self::Ranged => Self::Siege,
+            Self::Siege => Self::Hero,
+            Self::Hero => Self::Spy,
+            Self::Spy => Self::Medic,
+            Self::Medic => Self::Muster,
+            Self::Muster => Self::TightBond,
+            Self::TightBond => Self::SpecialWeather,
+            Self::SpecialWeather => Self::All,
+        }
+    }
+
+    pub const fn label(self, locale: Locale) -> &'static str {
+        match self {
+            Self::All => pick4(locale, "全部", "全部", "All", "全種"),
+            Self::Close => pick4(locale, "近战", "近戰", "Close", "近接"),
+            Self::Ranged => pick4(locale, "远程", "遠程", "Ranged", "間接"),
+            Self::Siege => pick4(locale, "攻城", "攻城", "Siege", "攻城"),
+            Self::Hero => pick4(locale, "英雄", "英雄", "Hero", "英雄"),
+            Self::Spy => pick4(locale, "间谍", "間諜", "Spy", "諜報"),
+            Self::Medic => pick4(locale, "医官", "醫官", "Medic", "衛生兵"),
+            Self::Muster => pick4(locale, "集结", "集結", "Muster", "招集"),
+            Self::TightBond => pick4(locale, "同袍", "同袍", "Bond", "結束"),
+            Self::SpecialWeather => pick4(locale, "特殊/天气", "特殊/天氣", "Sp/Wthr", "特殊/天候"),
+        }
+    }
+
+    pub fn matches(self, def: &CardDef) -> bool {
+        match self {
+            Self::All => true,
+            Self::Close => def.rows.contains(&CombatRow::Close),
+            Self::Ranged => def.rows.contains(&CombatRow::Ranged),
+            Self::Siege => def.rows.contains(&CombatRow::Siege),
+            Self::Hero => def.is_hero,
+            Self::Spy => def.has_spy(),
+            Self::Medic => def.has_medic(),
+            Self::Muster => def.muster_group().is_some() || def.muster_target_group.is_some(),
+            Self::TightBond => def
+                .abilities
+                .iter()
+                .any(|a| matches!(a, CardAbility::TightBond(_))),
+            Self::SpecialWeather => def.is_special_or_weather(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum DeckTextInput {
+    #[default]
+    None,
+    RenameSlot(String),
+    ImportCode(String),
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct DeckBuilderHits {
     pub mode_pill: Option<HitRect>,
     pub faction_tabs: Vec<(HitRect, usize)>,
+    pub slot_pills: Vec<(HitRect, usize)>,
+    pub delete_slot_btn: Option<HitRect>,
+    pub sort_btn: Option<HitRect>,
+    pub filter_btn: Option<HitRect>,
     pub left_rows: Vec<(HitRect, usize)>,
     pub right_rows: Vec<(HitRect, usize)>,
     pub button_rects: Vec<HitRect>,
@@ -42,7 +147,11 @@ pub struct DeckBuilderHits {
 
 pub enum DeckBuilderEvent {
     SavedCareer,
-    SaveFreeDeck(Faction, DeckList),
+    SaveFreeSlot {
+        slot_idx: usize,
+        slot: NamedDeckSlot,
+    },
+    DeleteFreeSlot(usize),
     ToggleFreeMode,
     Back,
 }
@@ -50,7 +159,14 @@ pub enum DeckBuilderEvent {
 #[derive(Debug)]
 pub struct DeckBuilderState {
     pub faction_idx: usize,
+    pub slot_idx: usize,
+    pub slot_name: String,
     pub draft: DeckList,
+    pub preset_clone_cursor: usize,
+    pub sort_mode: PoolSortMode,
+    pub filter_mode: PoolFilterMode,
+    pub text_input: DeckTextInput,
+    pub last_export_code: Option<String>,
     pub focus_right: bool,
     pub left_cursor: usize,
     pub left_scroll: usize,
@@ -59,6 +175,7 @@ pub struct DeckBuilderState {
     pub focus_buttons: bool,
     pub button_cursor: usize,
     pub hovered_tab: Option<usize>,
+    pub hovered_slot: Option<usize>,
     pub hovered_mode_pill: bool,
     pub notice: Option<String>,
     pub hits: DeckBuilderHits,
@@ -71,25 +188,52 @@ impl DeckBuilderState {
         free_mode: bool,
         data: &Data,
     ) -> Self {
-        let initial_fac = if free_mode {
-            progress
-                .free_decks
-                .keys()
-                .next()
-                .copied()
-                .unwrap_or(career.active_faction)
+        let (slot_idx, slot_name, faction_idx, draft) = if free_mode {
+            if let Some((idx, Some(named))) = progress
+                .named_decks
+                .iter()
+                .enumerate()
+                .find(|(_, s)| s.is_some())
+            {
+                let fidx = Faction::PLAYABLE
+                    .iter()
+                    .position(|&f| f == named.deck.faction)
+                    .unwrap_or(0);
+                (idx, named.name.clone(), fidx, named.deck.clone())
+            } else {
+                let initial_fac = progress
+                    .free_decks
+                    .keys()
+                    .next()
+                    .copied()
+                    .unwrap_or(career.active_faction);
+                let fidx = Faction::PLAYABLE
+                    .iter()
+                    .position(|&f| f == initial_fac)
+                    .unwrap_or(0);
+                let fac = Faction::PLAYABLE[fidx];
+                let d = load_or_init_faction_deck(career, progress, true, data, fac);
+                (0, default_slot_name(0, fac), fidx, d)
+            }
         } else {
-            career.active_faction
+            let fidx = Faction::PLAYABLE
+                .iter()
+                .position(|&f| f == career.active_faction)
+                .unwrap_or(0);
+            let fac = Faction::PLAYABLE[fidx];
+            let d = load_or_init_faction_deck(career, progress, false, data, fac);
+            (0, default_slot_name(0, fac), fidx, d)
         };
-        let faction_idx = Faction::PLAYABLE
-            .iter()
-            .position(|&f| f == initial_fac)
-            .unwrap_or(0);
-        let faction = Faction::PLAYABLE[faction_idx];
-        let draft = load_or_init_faction_deck(career, progress, free_mode, data, faction);
         Self {
             faction_idx,
+            slot_idx,
+            slot_name,
             draft,
+            preset_clone_cursor: 0,
+            sort_mode: PoolSortMode::Default,
+            filter_mode: PoolFilterMode::All,
+            text_input: DeckTextInput::None,
+            last_export_code: None,
             focus_right: false,
             left_cursor: 0,
             left_scroll: 0,
@@ -98,10 +242,15 @@ impl DeckBuilderState {
             focus_buttons: false,
             button_cursor: 0,
             hovered_tab: None,
+            hovered_slot: None,
             hovered_mode_pill: false,
             notice: None,
             hits: DeckBuilderHits::default(),
         }
+    }
+
+    pub fn is_text_input_active(&self) -> bool {
+        !matches!(self.text_input, DeckTextInput::None)
     }
 
     pub fn sync_for_mode(
@@ -111,7 +260,48 @@ impl DeckBuilderState {
         free_mode: bool,
         data: &Data,
     ) {
-        self.draft = load_or_init_faction_deck(career, progress, free_mode, data, self.faction());
+        self.text_input = DeckTextInput::None;
+        if free_mode {
+            if let Some(Some(named)) = progress.named_decks.get(self.slot_idx)
+                && named.deck.faction == self.faction()
+            {
+                self.slot_name = named.name.clone();
+                self.draft = named.deck.clone();
+            } else {
+                self.slot_name = default_slot_name(self.slot_idx, self.faction());
+                self.draft =
+                    load_or_init_faction_deck(career, progress, true, data, self.faction());
+            }
+        } else {
+            self.draft = load_or_init_faction_deck(career, progress, false, data, self.faction());
+        }
+        self.left_cursor = 0;
+        self.left_scroll = 0;
+        self.right_cursor = 0;
+        self.right_scroll = 0;
+        self.notice = None;
+    }
+
+    pub fn select_named_slot(
+        &mut self,
+        slot_idx: usize,
+        career: &CareerState,
+        progress: &ProgressRecord,
+        data: &Data,
+    ) {
+        self.slot_idx = slot_idx % NAMED_DECK_SLOTS;
+        if let Some(Some(named)) = progress.named_decks.get(self.slot_idx) {
+            self.faction_idx = Faction::PLAYABLE
+                .iter()
+                .position(|&f| f == named.deck.faction)
+                .unwrap_or(0);
+            self.slot_name = named.name.clone();
+            self.draft = named.deck.clone();
+        } else {
+            let fac = self.faction();
+            self.slot_name = default_slot_name(self.slot_idx, fac);
+            self.draft = load_or_init_faction_deck(career, progress, true, data, fac);
+        }
         self.left_cursor = 0;
         self.left_scroll = 0;
         self.right_cursor = 0;
@@ -132,12 +322,43 @@ impl DeckBuilderState {
         data: &Data,
     ) {
         self.faction_idx = new_idx % Faction::PLAYABLE.len();
-        self.draft = load_or_init_faction_deck(career, progress, free_mode, data, self.faction());
+        let fac = self.faction();
+        self.preset_clone_cursor = 0;
+        self.draft = load_or_init_faction_deck(career, progress, free_mode, data, fac);
+        if free_mode {
+            self.slot_name = default_slot_name(self.slot_idx, fac);
+        }
         self.left_cursor = 0;
         self.left_scroll = 0;
         self.right_cursor = 0;
         self.right_scroll = 0;
         self.notice = None;
+    }
+
+    pub fn clone_next_preset(&mut self, data: &Data, locale: Locale) {
+        let presets = data.presets_for_faction(self.faction());
+        if presets.is_empty() {
+            return;
+        }
+        let pi = presets[self.preset_clone_cursor % presets.len()];
+        self.preset_clone_cursor = (self.preset_clone_cursor + 1) % presets.len();
+        let preset = &data.presets[pi];
+        self.draft = preset.deck.clone();
+        self.left_cursor = 0;
+        self.left_scroll = 0;
+        self.right_cursor = 0;
+        self.right_scroll = 0;
+        self.notice = Some(format!(
+            "{}: {}",
+            pick4(
+                locale,
+                "已克隆官方预设",
+                "已複製官方預設",
+                "Cloned Preset",
+                "公式デッキ複製"
+            ),
+            data.tr(locale, &preset.name_key)
+        ));
     }
 
     fn deck_counts(&self) -> BTreeMap<CardDefId, usize> {
@@ -148,12 +369,13 @@ impl DeckBuilderState {
         m
     }
 
-    /// Left pool entries: `(CardDefId, remaining_available, allowed_max)`.
+    /// Left pool entries: `(CardDefId, remaining_available, allowed_max)` with active filter & sort.
     pub(crate) fn available_pool(
         &self,
         career: &CareerState,
         free_mode: bool,
         data: &Data,
+        locale: Locale,
     ) -> Vec<(CardDefId, usize, u8)> {
         let in_deck = self.deck_counts();
         let faction = self.faction();
@@ -163,6 +385,9 @@ impl DeckBuilderState {
                 continue;
             }
             if def.faction != faction && def.faction != Faction::Neutral {
+                continue;
+            }
+            if !self.filter_mode.matches(def) {
                 continue;
             }
             let allowed = if free_mode {
@@ -177,6 +402,23 @@ impl DeckBuilderState {
             let avail = usize::from(allowed).saturating_sub(used);
             if avail > 0 {
                 out.push((def.id, avail, allowed));
+            }
+        }
+        match self.sort_mode {
+            PoolSortMode::Default => {}
+            PoolSortMode::StrengthDesc => {
+                out.sort_by(|a, b| {
+                    let sa = data.catalog.get(a.0).map_or(0, |d| d.base_strength);
+                    let sb = data.catalog.get(b.0).map_or(0, |d| d.base_strength);
+                    sb.cmp(&sa).then_with(|| a.0.cmp(&b.0))
+                });
+            }
+            PoolSortMode::Name => {
+                out.sort_by(|a, b| {
+                    let na = data.card_name_by_id(locale, a.0);
+                    let nb = data.card_name_by_id(locale, b.0);
+                    na.cmp(&nb).then_with(|| a.0.cmp(&b.0))
+                });
             }
         }
         out
@@ -213,6 +455,134 @@ impl DeckBuilderState {
         self.draft.leader = pool[(pos + 1) % pool.len()];
     }
 
+    pub fn handle_raw_key(
+        &mut self,
+        key: KeyEvent,
+        career: &CareerState,
+        free_mode: bool,
+        data: &Data,
+        locale: Locale,
+    ) -> Option<DeckBuilderEvent> {
+        if !self.is_text_input_active() {
+            return None;
+        }
+        match key.code {
+            KeyCode::Esc => {
+                self.text_input = DeckTextInput::None;
+                None
+            }
+            KeyCode::Backspace => {
+                match &mut self.text_input {
+                    DeckTextInput::RenameSlot(buf) | DeckTextInput::ImportCode(buf) => {
+                        buf.pop();
+                    }
+                    DeckTextInput::None => {}
+                }
+                None
+            }
+            KeyCode::Enter => {
+                let current = std::mem::take(&mut self.text_input);
+                match current {
+                    DeckTextInput::RenameSlot(raw) => {
+                        let trimmed = raw.trim();
+                        self.slot_name = if trimmed.is_empty() {
+                            default_slot_name(self.slot_idx, self.faction())
+                        } else {
+                            trimmed.chars().take(24).collect()
+                        };
+                        self.notice = Some(format!(
+                            "{}: {}",
+                            pick4(
+                                locale,
+                                "槽位已重命名",
+                                "槽位已重命名",
+                                "Renamed",
+                                "名称変更"
+                            ),
+                            self.slot_name
+                        ));
+                        if free_mode
+                            && DeckValidator::validate(&self.draft, &data.catalog, None).is_ok()
+                        {
+                            return Some(DeckBuilderEvent::SaveFreeSlot {
+                                slot_idx: self.slot_idx,
+                                slot: NamedDeckSlot {
+                                    name: self.slot_name.clone(),
+                                    deck: self.draft.clone(),
+                                },
+                            });
+                        }
+                        None
+                    }
+                    DeckTextInput::ImportCode(raw) => {
+                        let code = raw.trim();
+                        match decode_deck_code(code, &data.catalog) {
+                            Ok(deck) => {
+                                if !free_mode
+                                    && DeckValidator::validate(
+                                        &deck,
+                                        &data.catalog,
+                                        Some(&career.inventory),
+                                    )
+                                    .is_err()
+                                {
+                                    self.notice = Some(
+                                        pick4(
+                                            locale,
+                                            "生涯收藏缺少该分享码中的部分卡牌，请按 [F] 切换自由模式再导入！",
+                                            "生涯收藏缺少該分享碼中的部分卡牌，請按 [F] 切換自由模式再匯入！",
+                                            "Missing cards in Career inventory — press [F] for Free Mode to import!",
+                                            "キャリア所持不足のため、[F]でフリーモードに切替えて読込んでください！",
+                                        )
+                                        .to_string(),
+                                    );
+                                    return None;
+                                }
+                                self.faction_idx = Faction::PLAYABLE
+                                    .iter()
+                                    .position(|&f| f == deck.faction)
+                                    .unwrap_or(0);
+                                self.draft = deck;
+                                self.left_cursor = 0;
+                                self.left_scroll = 0;
+                                self.right_cursor = 0;
+                                self.right_scroll = 0;
+                                self.notice = Some(
+                                    pick4(
+                                        locale,
+                                        "已成功导入 gwd1: 卡组分享码 ✓",
+                                        "已成功匯入 gwd1: 卡組分享碼 ✓",
+                                        "Imported gwd1: deck code ✓",
+                                        "gwd1: デッキコードを読込みました ✓",
+                                    )
+                                    .to_string(),
+                                );
+                            }
+                            Err(err) => {
+                                self.notice = Some(format!("gwd1 error: {err}"));
+                            }
+                        }
+                        None
+                    }
+                    DeckTextInput::None => None,
+                }
+            }
+            KeyCode::Char(c) if !c.is_control() => {
+                match &mut self.text_input {
+                    DeckTextInput::RenameSlot(buf) if buf.chars().count() < 24 => {
+                        buf.push(c);
+                    }
+                    DeckTextInput::ImportCode(buf) if buf.len() < 512 => {
+                        buf.push(c);
+                    }
+                    _ => {}
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn handle_action(
         &mut self,
@@ -223,7 +593,13 @@ impl DeckBuilderState {
         data: &Data,
         locale: Locale,
     ) -> Option<DeckBuilderEvent> {
-        let pool = self.available_pool(career, free_mode, data);
+        if self.is_text_input_active() {
+            if action == InputAction::Cancel {
+                self.text_input = DeckTextInput::None;
+            }
+            return None;
+        }
+        let pool = self.available_pool(career, free_mode, data, locale);
         let deck_list = self.deck_entries();
 
         match action {
@@ -240,8 +616,37 @@ impl DeckBuilderState {
             InputAction::NextTab => {
                 self.switch_faction(self.faction_idx + 1, career, progress, free_mode, data);
             }
+            InputAction::SelectSlot(idx) if free_mode && idx < NAMED_DECK_SLOTS => {
+                self.select_named_slot(idx, career, progress, data);
+            }
             InputAction::UseLeader => {
                 self.cycle_leader(career, free_mode, data);
+            }
+            InputAction::QuickStart => {
+                self.clone_next_preset(data, locale);
+            }
+            InputAction::GraveyardView => {
+                self.sort_mode = self.sort_mode.next();
+                self.left_cursor = 0;
+                self.left_scroll = 0;
+            }
+            InputAction::Reset => {
+                self.filter_mode = self.filter_mode.next();
+                self.left_cursor = 0;
+                self.left_scroll = 0;
+            }
+            InputAction::Undo if free_mode => {
+                self.notice = Some(
+                    pick4(
+                        locale,
+                        "已清空当前命名卡组槽位",
+                        "已清空當前命名卡組槽位",
+                        "Cleared current named deck slot",
+                        "現在の名前付きスロットを削除しました",
+                    )
+                    .to_string(),
+                );
+                return Some(DeckBuilderEvent::DeleteFreeSlot(self.slot_idx));
             }
             InputAction::Inspect => {
                 self.focus_right = !self.focus_right;
@@ -263,14 +668,14 @@ impl DeckBuilderState {
             }
             InputAction::MoveLeft => {
                 if self.focus_buttons {
-                    self.button_cursor = (self.button_cursor + 2) % 3;
+                    self.button_cursor = (self.button_cursor + 6) % 7;
                 } else {
                     self.focus_right = false;
                 }
             }
             InputAction::MoveRight => {
                 if self.focus_buttons {
-                    self.button_cursor = (self.button_cursor + 1) % 3;
+                    self.button_cursor = (self.button_cursor + 1) % 7;
                 } else {
                     self.focus_right = true;
                 }
@@ -326,7 +731,11 @@ impl DeckBuilderState {
     }
 
     pub fn handle_hover(&mut self, pos: Position) {
+        if self.is_text_input_active() {
+            return;
+        }
         self.hovered_tab = None;
+        self.hovered_slot = None;
         self.hovered_mode_pill = self.hits.mode_pill.is_some_and(|r| r.contains(pos));
         if self.hovered_mode_pill {
             return;
@@ -334,6 +743,12 @@ impl DeckBuilderState {
         for &(r, idx) in &self.hits.faction_tabs {
             if r.contains(pos) {
                 self.hovered_tab = Some(idx);
+                return;
+            }
+        }
+        for &(r, idx) in &self.hits.slot_pills {
+            if r.contains(pos) {
+                self.hovered_slot = Some(idx);
                 return;
             }
         }
@@ -369,6 +784,9 @@ impl DeckBuilderState {
         data: &Data,
         locale: Locale,
     ) -> Option<DeckBuilderEvent> {
+        if self.is_text_input_active() {
+            return None;
+        }
         if self.hits.mode_pill.is_some_and(|r| r.contains(pos)) {
             return Some(DeckBuilderEvent::ToggleFreeMode);
         }
@@ -381,6 +799,41 @@ impl DeckBuilderState {
             self.switch_faction(idx, career, progress, free_mode, data);
             return None;
         }
+        if free_mode
+            && let Some(idx) = self
+                .hits
+                .slot_pills
+                .iter()
+                .find_map(|&(r, idx)| r.contains(pos).then_some(idx))
+        {
+            self.select_named_slot(idx, career, progress, data);
+            return None;
+        }
+        if free_mode && self.hits.delete_slot_btn.is_some_and(|r| r.contains(pos)) {
+            self.notice = Some(
+                pick4(
+                    locale,
+                    "已清空当前命名卡组槽位",
+                    "已清空當前命名卡組槽位",
+                    "Cleared current named deck slot",
+                    "現在の名前付きスロットを削除しました",
+                )
+                .to_string(),
+            );
+            return Some(DeckBuilderEvent::DeleteFreeSlot(self.slot_idx));
+        }
+        if self.hits.sort_btn.is_some_and(|r| r.contains(pos)) {
+            self.sort_mode = self.sort_mode.next();
+            self.left_cursor = 0;
+            self.left_scroll = 0;
+            return None;
+        }
+        if self.hits.filter_btn.is_some_and(|r| r.contains(pos)) {
+            self.filter_mode = self.filter_mode.next();
+            self.left_cursor = 0;
+            self.left_scroll = 0;
+            return None;
+        }
         if let Some(idx) = self
             .hits
             .left_rows
@@ -390,7 +843,7 @@ impl DeckBuilderState {
             self.focus_right = false;
             self.focus_buttons = false;
             self.left_cursor = idx;
-            let pool = self.available_pool(career, free_mode, data);
+            let pool = self.available_pool(career, free_mode, data, locale);
             if let Some(&(cid, _, _)) = pool.get(idx) {
                 self.draft.cards.push(cid);
             }
@@ -439,20 +892,28 @@ impl DeckBuilderState {
                 match DeckValidator::validate(&self.draft, &data.catalog, inv) {
                     Ok(_) => {
                         if free_mode {
-                            self.notice = Some(
+                            if self.slot_name.trim().is_empty() {
+                                self.slot_name = default_slot_name(self.slot_idx, self.faction());
+                            }
+                            self.notice = Some(format!(
+                                "{} [#{}: {}] ✓",
                                 pick4(
                                     locale,
-                                    "自由牌组已保存至 progress.v1.json ✓（不影响生涯存档）",
-                                    "自由牌組已保存至 progress.v1.json ✓（不影響生涯存檔）",
-                                    "Free deck saved to progress.v1.json ✓ (career untouched)",
-                                    "フリーデッキを progress.v1.json に保存 ✓（キャリア未反映）",
-                                )
-                                .to_string(),
-                            );
-                            Some(DeckBuilderEvent::SaveFreeDeck(
-                                self.faction(),
-                                self.draft.clone(),
-                            ))
+                                    "自由牌组已保存",
+                                    "自由牌組已保存",
+                                    "Free deck saved",
+                                    "フリーデッキ保存"
+                                ),
+                                self.slot_idx + 1,
+                                self.slot_name
+                            ));
+                            Some(DeckBuilderEvent::SaveFreeSlot {
+                                slot_idx: self.slot_idx,
+                                slot: NamedDeckSlot {
+                                    name: self.slot_name.clone(),
+                                    deck: self.draft.clone(),
+                                },
+                            })
                         } else {
                             career
                                 .saved_decks
@@ -491,6 +952,63 @@ impl DeckBuilderState {
                 self.cycle_leader(career, free_mode, data);
                 None
             }
+            2 => {
+                self.clone_next_preset(data, locale);
+                None
+            }
+            3 => {
+                match encode_deck_code(&self.draft, &data.catalog) {
+                    Ok(code) => {
+                        let _ = copy_to_clipboard(&code);
+                        self.last_export_code = Some(code);
+                        self.notice = Some(
+                            pick4(
+                                locale,
+                                "已导出 gwd1: 分享码并复制至剪贴板 (OSC 52) ✓",
+                                "已匯出 gwd1: 分享碼並複製至剪貼簿 (OSC 52) ✓",
+                                "Exported gwd1: deck code & copied via OSC 52 ✓",
+                                "gwd1: コードを出力しクリップボードへコピー ✓",
+                            )
+                            .to_string(),
+                        );
+                    }
+                    Err(err) => {
+                        self.notice = Some(format!("Export error: {err}"));
+                    }
+                }
+                None
+            }
+            4 => {
+                self.text_input = DeckTextInput::ImportCode(String::new());
+                self.notice = Some(
+                    pick4(
+                        locale,
+                        "请粘贴 gwd1: 分享码并按 Enter 导入（Esc 取消）",
+                        "請貼上 gwd1: 分享碼並按 Enter 匯入（Esc 取消）",
+                        "Paste gwd1: deck code & press Enter to import (Esc cancels)",
+                        "gwd1: コードを貼付けてEnterで読込 (Escで中止)",
+                    )
+                    .to_string(),
+                );
+                None
+            }
+            5 => {
+                if free_mode {
+                    self.text_input = DeckTextInput::RenameSlot(self.slot_name.clone());
+                } else {
+                    self.notice = Some(
+                        pick4(
+                            locale,
+                            "请按 [F] 切换自由模式以使用 8 槽位命名卡组",
+                            "請按 [F] 切換自由模式以使用 8 槽位命名卡組",
+                            "Press [F] for Free Mode to rename 8 custom deck slots",
+                            "8枠の名前付きデッキは [F] フリーモードで利用できます",
+                        )
+                        .to_string(),
+                    );
+                }
+                None
+            }
             _ => Some(DeckBuilderEvent::Back),
         }
     }
@@ -501,6 +1019,7 @@ impl DeckBuilderState {
         frame: &mut Frame,
         area: Rect,
         career: &CareerState,
+        progress: &ProgressRecord,
         free_mode: bool,
         data: &Data,
         sprites: &Sprites,
@@ -516,23 +1035,24 @@ impl DeckBuilderState {
             Style::default().fg(theme.text).bg(theme.bg),
         );
 
+        let top_h = if free_mode { 5 } else { 4 };
         let outer = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(4),
-                Constraint::Min(12),
+                Constraint::Length(top_h),
+                Constraint::Min(11),
                 Constraint::Length(3),
             ])
             .split(area);
 
-        // Top Faction Tabs + Real-time DeckValidator bar + Clickable Mode Pill
+        // Top Faction Tabs + Optional 8 Named Free Deck Slots + Real-time DeckValidator bar
         let header_title = if free_mode {
             pick4(
                 locale,
-                "双栏牌组构筑器 [自由模式 · 全185卡]",
-                "雙欄牌組構築器 [自由模式 · 全185卡]",
-                "Deck Builder [FREE MODE · All 185 Cards]",
-                "デッキ構築 [フリーモード · 全185枚]",
+                "双栏牌组构筑器 [自由模式 · 8槽/全185卡]",
+                "雙欄牌組構築器 [自由模式 · 8槽/全185卡]",
+                "Deck Builder [FREE · 8 Slots / All 185]",
+                "デッキ構築 [フリー · 8枠/全185枚]",
             )
         } else {
             pick4(
@@ -588,6 +1108,70 @@ impl DeckBuilderState {
                 self.hits.faction_tabs.push((r, i));
             }
 
+            let status_y = if free_mode && top_inner.height >= 3 {
+                // Row 1: 8 clickable named deck slot pills + delete-slot button
+                let sy = top_inner.y + 1;
+                let del_w = 5u16.min(top_inner.width);
+                let slots_avail = top_inner.width.saturating_sub(del_w + 1);
+                let sw = (slots_avail / (NAMED_DECK_SLOTS as u16)).max(4);
+                for si in 0..NAMED_DECK_SLOTS {
+                    let x = top_inner.x + (si as u16) * sw;
+                    if x >= top_inner.x + slots_avail {
+                        break;
+                    }
+                    let w = sw.min((top_inner.x + slots_avail).saturating_sub(x));
+                    let r = Rect::new(x, sy, w, 1);
+                    let occupied = progress.named_decks.get(si).and_then(|s| s.as_ref());
+                    let active = si == self.slot_idx;
+                    let hovered = self.hovered_slot == Some(si);
+                    let st = if active {
+                        Style::default()
+                            .fg(theme.bg)
+                            .bg(theme.hero_gold)
+                            .add_modifier(Modifier::BOLD)
+                    } else if hovered {
+                        Style::default()
+                            .fg(theme.hero_gold)
+                            .bg(theme.panel_bg_alt)
+                            .add_modifier(Modifier::BOLD)
+                    } else if occupied.is_some() {
+                        Style::default().fg(theme.buff_green).bg(theme.panel_bg)
+                    } else {
+                        Style::default().fg(theme.text_dim).bg(theme.panel_bg)
+                    };
+                    fill_rect(buf, r, st);
+                    let lbl = if let Some(ns) = occupied {
+                        if w >= 9 {
+                            format!(
+                                "{}:{}",
+                                si + 1,
+                                truncate_ellipsis(&ns.name, (w - 3) as usize)
+                            )
+                        } else {
+                            format!("[{}★]", si + 1)
+                        }
+                    } else {
+                        format!("[{}]", si + 1)
+                    };
+                    draw_centered_text(buf, r, sy, &lbl, st);
+                    self.hits.slot_pills.push((r, si));
+                }
+                if del_w >= 3 {
+                    let dx = top_inner.x + top_inner.width.saturating_sub(del_w);
+                    let dr = Rect::new(dx, sy, del_w, 1);
+                    let dst = Style::default()
+                        .fg(theme.debuff_red)
+                        .bg(theme.panel_bg_alt)
+                        .add_modifier(Modifier::BOLD);
+                    fill_rect(buf, dr, dst);
+                    draw_centered_text(buf, dr, sy, "[×]", dst);
+                    self.hits.delete_slot_btn = Some(dr);
+                }
+                top_inner.y + 2
+            } else {
+                top_inner.y + 1
+            };
+
             let inv = if free_mode {
                 None
             } else {
@@ -620,7 +1204,7 @@ impl DeckBuilderState {
                 buf,
                 top_inner,
                 top_inner.x,
-                top_inner.y + 1,
+                status_y,
                 self.notice.as_deref().unwrap_or(&status_line),
                 Style::default()
                     .fg(status_col)
@@ -629,17 +1213,17 @@ impl DeckBuilderState {
             );
         }
 
-        // 3-column body: Left Available Pool | Middle Current Deck | Right 32x40 Preview
+        // 3-column body: Left Available Pool | Middle Current Deck | Right Preview + Analytics
         let cols = Layout::default()
             .direction(Direction::Horizontal)
             .constraints([
                 Constraint::Percentage(34),
-                Constraint::Percentage(34),
                 Constraint::Percentage(32),
+                Constraint::Percentage(34),
             ])
             .split(outer[1]);
 
-        let pool = self.available_pool(career, free_mode, data);
+        let pool = self.available_pool(career, free_mode, data, locale);
         let deck_entries = self.deck_entries();
         if pool.is_empty() {
             self.left_cursor = 0;
@@ -654,7 +1238,7 @@ impl DeckBuilderState {
             self.right_cursor = deck_entries.len() - 1;
         }
 
-        // Left: Available collection (or full Free Pool)
+        // Left: Available collection (or full Free Pool) + clickable Sort/Filter toolbar
         let pool_title = if free_mode {
             pick4(
                 locale,
@@ -676,10 +1260,57 @@ impl DeckBuilderState {
             frame.buffer_mut(),
             cols[0],
             Some(&format!("{pool_title} ({})", pool.len())),
-            !self.focus_right && !self.focus_buttons,
+            !self.focus_right && !self.focus_buttons && !self.is_text_input_active(),
             theme,
         );
-        let lvis = left_inner.height as usize;
+        let list_area = if left_inner.height >= 3 {
+            let buf = frame.buffer_mut();
+            let bar_y = left_inner.y;
+            let half = left_inner.width / 2;
+            let sort_r = Rect::new(left_inner.x, bar_y, half.saturating_sub(1), 1);
+            let filter_r = Rect::new(
+                left_inner.x + half,
+                bar_y,
+                left_inner.width.saturating_sub(half),
+                1,
+            );
+            let s_st = Style::default()
+                .fg(theme.accent)
+                .bg(theme.panel_bg_alt)
+                .add_modifier(Modifier::BOLD);
+            let f_st = Style::default()
+                .fg(theme.hero_gold)
+                .bg(theme.panel_bg_alt)
+                .add_modifier(Modifier::BOLD);
+            fill_rect(buf, sort_r, s_st);
+            draw_centered_text(
+                buf,
+                sort_r,
+                bar_y,
+                &format!("[G]{}", self.sort_mode.label(locale)),
+                s_st,
+            );
+            fill_rect(buf, filter_r, f_st);
+            draw_centered_text(
+                buf,
+                filter_r,
+                bar_y,
+                &format!("[R]{}", self.filter_mode.label(locale)),
+                f_st,
+            );
+            self.hits.sort_btn = Some(sort_r);
+            self.hits.filter_btn = Some(filter_r);
+            Rect::new(
+                left_inner.x,
+                left_inner.y + 1,
+                left_inner.width,
+                left_inner.height.saturating_sub(1),
+            )
+        } else {
+            left_inner
+        };
+
+        let lvis = list_area.height as usize;
         if lvis > 0 {
             if self.left_cursor < self.left_scroll {
                 self.left_scroll = self.left_cursor;
@@ -692,9 +1323,12 @@ impl DeckBuilderState {
                 let Some(&(cid, avail, _owned)) = pool.get(idx) else {
                     break;
                 };
-                let y = left_inner.y + row as u16;
-                let r = Rect::new(left_inner.x, y, left_inner.width, 1);
-                let sel = !self.focus_right && !self.focus_buttons && idx == self.left_cursor;
+                let y = list_area.y + row as u16;
+                let r = Rect::new(list_area.x, y, list_area.width, 1);
+                let sel = !self.focus_right
+                    && !self.focus_buttons
+                    && !self.is_text_input_active()
+                    && idx == self.left_cursor;
                 let st = if sel {
                     Style::default()
                         .fg(theme.select_fg)
@@ -729,10 +1363,15 @@ impl DeckBuilderState {
         }
 
         // Middle: Current deck
-        let right_inner = render_panel(
-            frame.buffer_mut(),
-            cols[1],
-            Some(&format!(
+        let deck_panel_title = if free_mode {
+            format!(
+                "#{} {} ({})",
+                self.slot_idx + 1,
+                self.slot_name,
+                self.draft.cards.len()
+            )
+        } else {
+            format!(
                 "{} ({})",
                 pick4(
                     locale,
@@ -742,8 +1381,13 @@ impl DeckBuilderState {
                     "構築中デッキ"
                 ),
                 self.draft.cards.len()
-            )),
-            self.focus_right && !self.focus_buttons,
+            )
+        };
+        let right_inner = render_panel(
+            frame.buffer_mut(),
+            cols[1],
+            Some(&deck_panel_title),
+            self.focus_right && !self.focus_buttons && !self.is_text_input_active(),
             theme,
         );
         let rvis = right_inner.height as usize;
@@ -761,7 +1405,10 @@ impl DeckBuilderState {
                 };
                 let y = right_inner.y + row as u16;
                 let r = Rect::new(right_inner.x, y, right_inner.width, 1);
-                let sel = self.focus_right && !self.focus_buttons && idx == self.right_cursor;
+                let sel = self.focus_right
+                    && !self.focus_buttons
+                    && !self.is_text_input_active()
+                    && idx == self.right_cursor;
                 let st = if sel {
                     Style::default()
                         .fg(theme.select_fg)
@@ -795,7 +1442,7 @@ impl DeckBuilderState {
             }
         }
 
-        // Right: 32x40 Halfblock Card Preview
+        // Right: 32x40 Preview + Live DeckAnalytics tactical health report (or text input box)
         let focused_cid = if self.focus_right {
             deck_entries.get(self.right_cursor).map(|&(c, _)| c)
         } else {
@@ -805,95 +1452,297 @@ impl DeckBuilderState {
         let prev_inner = render_panel(
             frame.buffer_mut(),
             cols[2],
-            Some(pick4(
-                locale,
-                "32x40 立绘预览",
-                "32x40 立繪預覽",
-                "32x40 Preview",
-                "32x40 プレビュー",
-            )),
-            false,
+            Some(if self.is_text_input_active() {
+                pick4(
+                    locale,
+                    "文本输入 (Enter确认/Esc取消)",
+                    "文字輸入 (Enter確認/Esc取消)",
+                    "Text Input (Enter / Esc)",
+                    "入力 (Enter確定/Esc中止)",
+                )
+            } else {
+                pick4(
+                    locale,
+                    "立绘预览 & 战术体检",
+                    "立繪預覽 & 戰術體檢",
+                    "Preview & Deck Analytics",
+                    "プレビュー・戦術診断",
+                )
+            }),
+            self.is_text_input_active(),
             theme,
         );
-        if let Some(def) = data.catalog.get(focused_cid) {
-            let p_split = Layout::default()
-                .direction(Direction::Vertical)
-                .constraints([Constraint::Min(10), Constraint::Length(6)])
-                .split(prev_inner);
-            let (sp, _) = sprites.card_or_fallback(&def.sprite_key, def.faction);
-            render_portrait_box(
-                frame.buffer_mut(),
-                p_split[0],
-                sp,
-                def.faction,
-                &data.card_name(locale, def),
-                if def.is_hero {
-                    Some("HERO")
-                } else {
-                    Some(def.faction.code())
-                },
-                graphics_mode,
-                theme,
-            );
-            let info = p_split[1];
-            let buf = frame.buffer_mut();
-            let desc = data.card_ability_desc(locale, def);
-            for (i, line) in wrap_text_width(&desc, info.width as usize)
-                .into_iter()
-                .enumerate()
-            {
-                if (i as u16) >= info.height {
-                    break;
-                }
+
+        match &self.text_input {
+            DeckTextInput::RenameSlot(buf_str) => {
+                let buf = frame.buffer_mut();
                 draw_text_clipped(
                     buf,
-                    info,
-                    info.x,
-                    info.y + i as u16,
-                    &line,
-                    Style::default().fg(theme.text_dim).bg(theme.panel_bg),
+                    prev_inner,
+                    prev_inner.x,
+                    prev_inner.y,
+                    pick4(
+                        locale,
+                        "输入卡组名称 (最多24字):",
+                        "輸入卡組名稱 (最多24字):",
+                        "Enter deck slot name (max 24 chars):",
+                        "デッキ名を入力 (最大24文字):",
+                    ),
+                    Style::default()
+                        .fg(theme.hero_gold)
+                        .bg(theme.panel_bg)
+                        .add_modifier(Modifier::BOLD),
                 );
+                if prev_inner.height >= 3 {
+                    let disp = format!("> {buf_str}_");
+                    draw_text_clipped(
+                        buf,
+                        prev_inner,
+                        prev_inner.x,
+                        prev_inner.y + 2,
+                        &disp,
+                        Style::default()
+                            .fg(theme.buff_green)
+                            .bg(theme.select_bg)
+                            .add_modifier(Modifier::BOLD),
+                    );
+                }
+            }
+            DeckTextInput::ImportCode(buf_str) => {
+                let buf = frame.buffer_mut();
+                draw_text_clipped(
+                    buf,
+                    prev_inner,
+                    prev_inner.x,
+                    prev_inner.y,
+                    pick4(
+                        locale,
+                        "粘贴 gwd1: 分享码 (Enter导入):",
+                        "貼上 gwd1: 分享碼 (Enter匯入):",
+                        "Paste gwd1: deck code (Enter):",
+                        "gwd1: コード貼付 (Enter):",
+                    ),
+                    Style::default()
+                        .fg(theme.hero_gold)
+                        .bg(theme.panel_bg)
+                        .add_modifier(Modifier::BOLD),
+                );
+                let disp = format!("> {buf_str}_");
+                for (i, line) in wrap_text_width(&disp, prev_inner.width as usize)
+                    .into_iter()
+                    .enumerate()
+                {
+                    let y = prev_inner.y + 2 + i as u16;
+                    if y >= prev_inner.y + prev_inner.height {
+                        break;
+                    }
+                    draw_text_clipped(
+                        buf,
+                        prev_inner,
+                        prev_inner.x,
+                        y,
+                        &line,
+                        Style::default().fg(theme.buff_green).bg(theme.select_bg),
+                    );
+                }
+            }
+            DeckTextInput::None => {
+                let analytics = analyze_deck(&self.draft, &data.catalog);
+                let analytics_h = if prev_inner.height >= 16 { 8 } else { 5 };
+                let p_split = Layout::default()
+                    .direction(Direction::Vertical)
+                    .constraints([Constraint::Min(6), Constraint::Length(analytics_h)])
+                    .split(prev_inner);
+                if let Some(def) = data.catalog.get(focused_cid) {
+                    let (sp, _) = sprites.card_or_fallback(&def.sprite_key, def.faction);
+                    render_portrait_box(
+                        frame.buffer_mut(),
+                        p_split[0],
+                        sp,
+                        def.faction,
+                        &data.card_name(locale, def),
+                        if def.is_hero {
+                            Some("HERO")
+                        } else {
+                            Some(def.faction.code())
+                        },
+                        graphics_mode,
+                        theme,
+                    );
+                }
+                let info = p_split[1];
+                let buf = frame.buffer_mut();
+                let mut y = info.y;
+                let max_y = info.y + info.height;
+                let avg_whole = analytics.avg_unit_strength_x10 / 10;
+                let avg_frac = analytics.avg_unit_strength_x10 % 10;
+                if y < max_y {
+                    draw_text_clipped(
+                        buf,
+                        info,
+                        info.x,
+                        y,
+                        &format!(
+                            "U:{} S:{} ★{} | Σ{} ({avg_whole}.{avg_frac})",
+                            analytics.unit_count,
+                            analytics.special_count,
+                            analytics.hero_count,
+                            analytics.total_base_strength,
+                        ),
+                        Style::default()
+                            .fg(theme.hero_gold)
+                            .bg(theme.panel_bg)
+                            .add_modifier(Modifier::BOLD),
+                    );
+                    y += 1;
+                }
+                if y < max_y {
+                    let rows_line = if analytics.agile_units > 0 {
+                        format!(
+                            "C:{}({}) R:{}({}) S:{}({}) Ag:{}",
+                            analytics.close_units,
+                            analytics.close_strength,
+                            analytics.ranged_units,
+                            analytics.ranged_strength,
+                            analytics.siege_units,
+                            analytics.siege_strength,
+                            analytics.agile_units,
+                        )
+                    } else {
+                        format!(
+                            "C:{}({}) R:{}({}) S:{}({})",
+                            analytics.close_units,
+                            analytics.close_strength,
+                            analytics.ranged_units,
+                            analytics.ranged_strength,
+                            analytics.siege_units,
+                            analytics.siege_strength,
+                        )
+                    };
+                    draw_text_clipped(
+                        buf,
+                        info,
+                        info.x,
+                        y,
+                        &rows_line,
+                        Style::default().fg(theme.accent).bg(theme.panel_bg),
+                    );
+                    y += 1;
+                }
+                if y < max_y {
+                    draw_text_clipped(
+                        buf,
+                        info,
+                        info.x,
+                        y,
+                        &format!(
+                            "Spy:{} Dec:{} Med:{} 2x:{} Sc:{} Wt:{}",
+                            analytics.spy_count,
+                            analytics.decoy_count,
+                            analytics.medic_count,
+                            analytics.horn_count,
+                            analytics.scorch_count,
+                            analytics.weather_count,
+                        ),
+                        Style::default().fg(theme.text).bg(theme.panel_bg),
+                    );
+                    y += 1;
+                }
+                if !analytics.muster_risks.is_empty() && y < max_y {
+                    let groups: Vec<String> = analytics
+                        .muster_risks
+                        .iter()
+                        .map(|r| format!("{}(x{})", r.group, r.copies_in_deck))
+                        .collect();
+                    let warn = format!(
+                        "! {}: {}",
+                        pick4(
+                            locale,
+                            "集结卡手风险",
+                            "集結卡手風險",
+                            "Muster Risk",
+                            "招集事故注意"
+                        ),
+                        groups.join(", ")
+                    );
+                    draw_text_clipped(
+                        buf,
+                        info,
+                        info.x,
+                        y,
+                        &warn,
+                        Style::default()
+                            .fg(theme.debuff_red)
+                            .bg(theme.panel_bg)
+                            .add_modifier(Modifier::BOLD),
+                    );
+                    y += 1;
+                }
+                if let Some(code) = &self.last_export_code
+                    && y < max_y
+                {
+                    draw_text_clipped(
+                        buf,
+                        info,
+                        info.x,
+                        y,
+                        code,
+                        Style::default().fg(theme.buff_green).bg(theme.panel_bg),
+                    );
+                    y += 1;
+                }
+                if let Some(def) = data.catalog.get(focused_cid) {
+                    let desc = data.card_ability_desc(locale, def);
+                    for line in wrap_text_width(&desc, info.width as usize) {
+                        if y >= max_y {
+                            break;
+                        }
+                        draw_text_clipped(
+                            buf,
+                            info,
+                            info.x,
+                            y,
+                            &line,
+                            Style::default().fg(theme.text_dim).bg(theme.panel_bg),
+                        );
+                        y += 1;
+                    }
+                }
             }
         }
 
-        let b0 = pick4(
-            locale,
-            "[Enter] 保存牌组",
-            "[Enter] 保存牌組",
-            "[Enter] Save Deck",
-            "[Enter] デッキ保存",
-        );
-        let b1 = pick4(
-            locale,
-            "[X] 切换领袖",
-            "[X] 切換領袖",
-            "[X] Cycle Leader",
-            "[X] リーダー切替",
-        );
-        let b2 = pick4(
-            locale,
-            "[Esc] 返回",
-            "[Esc] 返回",
-            "[Esc] Back",
-            "[Esc] 戻る",
-        );
+        let b0 = pick4(locale, "保存", "保存", "Save", "保存");
+        let b1 = pick4(locale, "[X]领袖", "[X]領袖", "[X]Leader", "[X]領袖");
+        let b2 = pick4(locale, "[F5]预设", "[F5]預設", "[F5]Preset", "[F5]雛形");
+        let b3 = pick4(locale, "导gwd1", "匯gwd1", "Export", "出力");
+        let b4 = pick4(locale, "入gwd1", "入gwd1", "Import", "読込");
+        let b5 = pick4(locale, "改名", "改名", "Rename", "改名");
+        let b6 = pick4(locale, "[Esc]返", "[Esc]返", "[Esc]Back", "[Esc]戻");
         let specs = [
             ButtonSpec::new(b0, theme.hero_gold),
             ButtonSpec::new(b1, theme.accent),
-            ButtonSpec::new(b2, theme.border),
+            ButtonSpec::new(b2, theme.buff_green),
+            ButtonSpec::new(b3, theme.accent),
+            ButtonSpec::new(b4, theme.accent),
+            ButtonSpec::new(b5, theme.border_focus).enabled(free_mode),
+            ButtonSpec::new(b6, theme.border),
         ];
         self.hits.button_rects = render_button_bar(
             frame,
             outer[2],
             &specs,
             self.button_cursor,
-            self.focus_buttons,
+            self.focus_buttons && !self.is_text_input_active(),
             ButtonOrientation::Horizontal,
-            2,
+            1,
             theme,
             glyphs,
         );
     }
+}
+
+fn default_slot_name(slot_idx: usize, faction: Faction) -> String {
+    format!("Deck #{} ({})", slot_idx + 1, faction.code())
 }
 
 fn load_or_init_faction_deck(

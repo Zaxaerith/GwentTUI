@@ -9,6 +9,9 @@ pub mod bot_view;
 pub mod cards;
 pub mod career;
 pub mod daily;
+pub mod deck_code;
+pub mod draft;
+pub mod gauntlet;
 pub mod gwpos;
 pub mod i18n;
 pub mod puzzles;
@@ -39,6 +42,15 @@ pub use career::{
 pub use daily::{
     DAILY_SCHEMA_VERSION, DailyChallenge, DailyDate, DailyError, DailyScore, DailySession,
 };
+pub use deck_code::{
+    DECK_CODE_PREFIX, DeckAnalytics, DeckCodeError, MusterRisk, NAMED_DECK_SLOTS, NamedDeckSlot,
+    analyze_deck, decode_deck_code, encode_deck_code,
+};
+pub use draft::{
+    DRAFT_MAX_LOSSES, DRAFT_MAX_WINS, DRAFT_SCHEMA_VERSION, DRAFT_TOTAL_PICKS, DraftError,
+    DraftMedal, DraftPhase, DraftSession, DraftStats,
+};
+pub use gauntlet::{GAUNTLET_SCHEMA_VERSION, GauntletSession, GauntletStats};
 pub use gwpos::{GWPOS_VERSION, GWPos, GWPosError};
 pub use i18n::{I18N_SCHEMA_VERSION, I18nCatalog, I18nError, Locale};
 pub use puzzles::{

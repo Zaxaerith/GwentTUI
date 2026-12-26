@@ -6,12 +6,13 @@ Validates:
   - assets/data/cards.v1.json (185 canonical entries, one-way muster groups, token refs, art_style)
   - assets/data/world.v1.json (6 regions, 22 settlements, 72 NPCs, shops, 2x4 tournaments,
     hard deck constraints across starter/Skellige/10 presets/72 NPCs, 100% career collectibility)
-  - assets/data/puzzles.v1.json (18 official puzzles: 4 Novice / 5 Adept / 5 Veteran / 4 Master,
+  - assets/data/puzzles.v1.json (24 official puzzles: 4 Novice / 6 Adept / 7 Veteran / 7 Master,
     strict setup, leader/faction/weather/row-slot/board-row legality & i18n keys)
   - assets/data/tutorials.v1.json (5 lessons x 16 drills [3/3/4/3/3], strict setup,
     gwt_core::PlayerAction::from_token action token grammar & i18n keys)
+  - assets/data/banter.v1.json (>= 24 canonical named NPC tavern banter entries, valid world NPC refs & 4-locale i18n keys)
   - assets/i18n/i18n.v1.json (strict 4-locale zh-CN / zh-TW / en / ja zero missing keys,
-    all 185 cards, 15 achievements, 6 Coach tags, 18 puzzles, 5x16 tutorials, no WT drift glyphs)
+    all 185 cards, 15 achievements, 6 Coach tags, 24 puzzles, 5x16 tutorials, NPC banters, no WT drift glyphs)
 """
 
 import collections
@@ -25,6 +26,7 @@ CARDS_PATH = os.path.join(ROOT, "assets", "data", "cards.v1.json")
 WORLD_PATH = os.path.join(ROOT, "assets", "data", "world.v1.json")
 PUZZLES_PATH = os.path.join(ROOT, "assets", "data", "puzzles.v1.json")
 TUTORIALS_PATH = os.path.join(ROOT, "assets", "data", "tutorials.v1.json")
+BANTER_PATH = os.path.join(ROOT, "assets", "data", "banter.v1.json")
 I18N_PATH = os.path.join(ROOT, "assets", "i18n", "i18n.v1.json")
 
 FACTIONS = {"NorthernRealms", "Nilfgaard", "ScoiaTael", "Monsters", "Skellige", "Neutral"}
@@ -614,15 +616,52 @@ def validate_world(cards_by_slug, i18n_keys, errors):
         if preset_factions[f] < 2:
             errors.append("[world:presets] faction %s has only %d preset decks (need >= 2)" % (f, preset_factions[f]))
 
+    return npc_map
+
+
+def validate_banter(npc_map, i18n_keys, errors):
+    data = load_json(BANTER_PATH)
+    if data.get("schema_version") != 1:
+        errors.append("[banter] schema_version must be 1")
+    entries = data.get("entries", [])
+    if not isinstance(entries, list):
+        errors.append("[banter] entries must be a list")
+        return 0
+    if len(entries) < 24:
+        errors.append("[banter] expected at least 24 banter entries, found %d" % len(entries))
+
+    seen_npcs = set()
+    used_keys = set()
+    for ent in entries:
+        nid = ent.get("npc_id")
+        if not isinstance(nid, str) or nid not in npc_map:
+            errors.append("[banter] unknown npc_id %r (not in world.v1.json)" % (nid,))
+            continue
+        if nid in seen_npcs:
+            errors.append("[banter] duplicate npc_id %s" % nid)
+        seen_npcs.add(nid)
+        for kfield in ("opening_key", "win_key", "lose_key"):
+            key = ent.get(kfield)
+            if not isinstance(key, str) or key not in i18n_keys:
+                errors.append("[banter:%s] missing i18n key %r (%s)" % (nid, key, kfield))
+            else:
+                used_keys.add(key)
+
+    for key in sorted(i18n_keys):
+        if key.startswith("banter.") and key not in used_keys:
+            errors.append("[i18n:orphan] unused banter i18n key %r" % key)
+
+    return len(entries)
+
 
 def validate_puzzles_and_tutorials(cards_by_slug, cards_by_id, i18n_keys, errors):
-    # --- 18 Official Puzzles (docs/05 §5.1) ---
+    # --- 24 Official Puzzles (docs/05 §5.1 & §6.4) ---
     pz = load_json(PUZZLES_PATH)
     if pz.get("schema_version") != 1:
         errors.append("[puzzles] schema_version must be 1")
     puzzles = pz.get("puzzles", [])
-    if len(puzzles) != 18:
-        errors.append("[puzzles] expected exactly 18 puzzles, found %d" % len(puzzles))
+    if len(puzzles) != 24:
+        errors.append("[puzzles] expected exactly 24 puzzles, found %d" % len(puzzles))
 
     diff_counts = collections.Counter()
     seen_pids = set()
@@ -655,7 +694,7 @@ def validate_puzzles_and_tutorials(cards_by_slug, cards_by_id, i18n_keys, errors
                 errors.append("[puzzles:%s] missing i18n key %r" % (pid, p.get(kfield)))
         validate_setup("puzzles:%s" % pid, p.get("setup"), cards_by_slug, errors)
 
-    expected_diffs = {"Novice": 4, "Adept": 5, "Veteran": 5, "Master": 4}
+    expected_diffs = {"Novice": 4, "Adept": 6, "Veteran": 7, "Master": 7}
     for d, exp in expected_diffs.items():
         if diff_counts[d] != exp:
             errors.append("[puzzles] difficulty %s count %d != expected %d" % (d, diff_counts[d], exp))
@@ -775,8 +814,9 @@ def main():
     errors = []
     _, cards_by_slug, cards_by_id = validate_cards(errors)
     i18n_keys = validate_i18n(cards_by_slug, errors)
-    validate_world(cards_by_slug, i18n_keys, errors)
+    npc_map = validate_world(cards_by_slug, i18n_keys, errors)
     validate_puzzles_and_tutorials(cards_by_slug, cards_by_id, i18n_keys, errors)
+    banter_count = validate_banter(npc_map, i18n_keys, errors)
 
     if errors:
         sys.stderr.write("VALIDATION FAILED (%d error(s)):\n" % len(errors))
@@ -787,8 +827,8 @@ def main():
     print(
         "OK: GWT data validation passed "
         "(185 cards, 12 muster groups, 6 regions / 22 settlements / 72 NPCs / 2x4 tournaments, "
-        "84 legal decks, 100%% career collectibility, 18 puzzles [4/5/5/4], 5 lessons / 16 drills, "
-        "15 achievements, 6 Coach tags, %d keys x 4 locales)." % len(i18n_keys)
+        "84 legal decks, 100%% career collectibility, 24 puzzles [4/6/7/7], 5 lessons / 16 drills, "
+        "%d NPC banters, 15 achievements, 6 Coach tags, %d keys x 4 locales)." % (banter_count, len(i18n_keys))
     )
     return 0
 

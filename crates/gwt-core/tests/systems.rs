@@ -3,17 +3,21 @@
 //! Continent Career + Miraculous Guide + dual 4-round tournament streak reset,
 //! Puzzles, Tutorials, Daily, Workshop, Achievements, and I18n sync.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use gwt_core::{
     AchievementId, AchievementTracker, ArtStyle, CardAbility, CardCatalog, CardDef, CardDefId,
-    CardKind, CareerError, CareerState, CombatRow, CustomPuzzle, DailyChallenge, DailyDate,
-    DeckList, DeckValidationError, DeckValidator, Expansion, Faction, I18nCatalog, Inventory,
-    LeaderAbility, Locale, MapAnchor, MatchPhase, MatchState, NpcDef, NpcDifficulty, NpcRole,
-    PlayerAction, PuzzleGoal, PuzzleSession, PuzzleStatus, RandomPoolKind, RegionDef, ReplayError,
-    ReplayMetadata, ReplayPlayer, ReplayRecord, ReplayRecorder, SettlementDef, ShopOffer, Side,
-    TournamentDef, TournamentId, TournamentRoundDef, TournamentRoundOutcome, TutorialLessonDef,
-    TutorialSession, TutorialStepDef, UnlockRule, WeatherKind, WorldCatalog,
+    CardKind, CareerError, CareerState, CombatRow, CustomPuzzle, DECK_CODE_PREFIX,
+    DRAFT_MAX_LOSSES, DRAFT_MAX_WINS, DRAFT_SCHEMA_VERSION, DRAFT_TOTAL_PICKS, DailyChallenge,
+    DailyDate, DeckAnalytics, DeckCodeError, DeckList, DeckValidationError, DeckValidator,
+    DraftError, DraftMedal, DraftPhase, DraftSession, DraftStats, Expansion, Faction,
+    GAUNTLET_SCHEMA_VERSION, GauntletSession, GauntletStats, I18nCatalog, Inventory, LeaderAbility,
+    Locale, MapAnchor, MatchPhase, MatchState, MusterRisk, NAMED_DECK_SLOTS, NamedDeckSlot, NpcDef,
+    NpcDifficulty, NpcRole, PlayerAction, PuzzleGoal, PuzzleSession, PuzzleStatus, RandomPoolKind,
+    RegionDef, ReplayError, ReplayMetadata, ReplayPlayer, ReplayRecord, ReplayRecorder,
+    SettlementDef, ShopOffer, Side, TournamentDef, TournamentId, TournamentRoundDef,
+    TournamentRoundOutcome, TutorialLessonDef, TutorialSession, TutorialStepDef, UnlockRule,
+    WeatherKind, WorldCatalog, analyze_deck, decode_deck_code, encode_deck_code,
 };
 
 const L_NR: CardDefId = CardDefId(1);
@@ -794,4 +798,858 @@ fn puzzles_tutorial_daily_workshop_achievements_i18n() {
         i18n.get_locale(Locale::ZhCn, "ui.play"),
         Some("Play (zh-CN)")
     );
+}
+
+fn rich_five_faction_catalog() -> CardCatalog {
+    let mut cards = Vec::new();
+    let mut next_id = 0u16;
+
+    let mut push_leader = |faction: Faction, slug: &str, ability: LeaderAbility| {
+        let id = CardDefId(next_id);
+        next_id += 1;
+        cards.push(CardDef {
+            id,
+            slug: slug.into(),
+            faction,
+            kind: CardKind::Leader,
+            rows: vec![],
+            base_strength: 0,
+            is_hero: false,
+            max_copies: 1,
+            deckable: false,
+            abilities: vec![CardAbility::Leader(ability)],
+            art_style: ArtStyle::FfrkCharacter,
+            sprite_key: format!("leaders/{slug}.px"),
+            expansion: Expansion::Base,
+            muster_target_group: None,
+            one_way_muster: false,
+        });
+    };
+
+    // 5 leaders each for NR/NG/ST/MO, 2 leaders for Skellige (matching canonical 22 leaders).
+    for (i, ab) in [
+        LeaderAbility::FoltestKingOfTemeria,
+        LeaderAbility::FoltestLordCommander,
+        LeaderAbility::FoltestTheSiegemaster,
+        LeaderAbility::FoltestTheSteelForged,
+        LeaderAbility::FoltestSonOfMedell,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        push_leader(Faction::NorthernRealms, &format!("nr_leader_{i}"), ab);
+    }
+    for (i, ab) in [
+        LeaderAbility::EmhyrHisImperialMajesty,
+        LeaderAbility::EmhyrEmperorOfNilfgaard,
+        LeaderAbility::EmhyrTheWhiteFlame,
+        LeaderAbility::EmhyrTheRelentless,
+        LeaderAbility::EmhyrInvaderOfTheNorth,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        push_leader(Faction::Nilfgaard, &format!("ng_leader_{i}"), ab);
+    }
+    for (i, ab) in [
+        LeaderAbility::FrancescaPurebloodElf,
+        LeaderAbility::FrancescaTheBeautiful,
+        LeaderAbility::FrancescaDaisyOfTheValley,
+        LeaderAbility::FrancescaQueenOfDolBlathanna,
+        LeaderAbility::FrancescaHopeOfTheAenSeidhe,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        push_leader(Faction::ScoiaTael, &format!("st_leader_{i}"), ab);
+    }
+    for (i, ab) in [
+        LeaderAbility::EredinCommanderOfTheRedRiders,
+        LeaderAbility::EredinBringerOfDeath,
+        LeaderAbility::EredinDestroyerOfWorlds,
+        LeaderAbility::EredinKingOfTheWildHunt,
+        LeaderAbility::EredinTheTreacherous,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        push_leader(Faction::Monsters, &format!("mo_leader_{i}"), ab);
+    }
+    for (i, ab) in [LeaderAbility::CrachAnCraite, LeaderAbility::KingBran]
+        .into_iter()
+        .enumerate()
+    {
+        push_leader(Faction::Skellige, &format!("sk_leader_{i}"), ab);
+    }
+
+    // 18 distinct collectible units per playable faction (with 1..=3 max copies -> >= 32 unit copies each).
+    for faction in Faction::PLAYABLE {
+        for idx in 0u16..18 {
+            let id = CardDefId(next_id);
+            next_id += 1;
+            let (rows, abilities) = match idx % 4 {
+                0 => (vec![CombatRow::Close], vec![]),
+                1 => (vec![CombatRow::Ranged], vec![]),
+                2 => (vec![CombatRow::Siege], vec![]),
+                _ => (
+                    vec![CombatRow::Close, CombatRow::Ranged],
+                    vec![CardAbility::Agile],
+                ),
+            };
+            let max_copies = if idx < 2 {
+                1
+            } else if idx < 8 {
+                2
+            } else {
+                3
+            };
+            cards.push(CardDef {
+                id,
+                slug: format!("{}_unit_{idx}", faction.code().to_ascii_lowercase()),
+                faction,
+                kind: CardKind::Unit,
+                rows,
+                base_strength: u8::try_from(2 + (idx % 9)).unwrap_or(5),
+                is_hero: idx == 0,
+                max_copies,
+                deckable: true,
+                abilities,
+                art_style: ArtStyle::FfrkCharacter,
+                sprite_key: format!("cards/{next_id}.px"),
+                expansion: Expansion::Base,
+                muster_target_group: None,
+                one_way_muster: false,
+            });
+        }
+    }
+
+    // Neutral utility, ability, muster, and special/weather cards.
+    let mut push_custom = |slug: &str,
+                           faction: Faction,
+                           kind: CardKind,
+                           rows: Vec<CombatRow>,
+                           base_strength: u8,
+                           is_hero: bool,
+                           max_copies: u8,
+                           abilities: Vec<CardAbility>,
+                           one_way_muster: bool| {
+        let id = CardDefId(next_id);
+        next_id += 1;
+        cards.push(CardDef {
+            id,
+            slug: slug.into(),
+            faction,
+            kind,
+            rows,
+            base_strength,
+            is_hero,
+            max_copies,
+            deckable: kind != CardKind::Token,
+            abilities,
+            art_style: ArtStyle::FfrkCharacter,
+            sprite_key: format!("cards/{slug}.px"),
+            expansion: Expansion::Base,
+            muster_target_group: None,
+            one_way_muster,
+        });
+    };
+
+    push_custom(
+        "geralt_of_rivia",
+        Faction::Neutral,
+        CardKind::Unit,
+        vec![CombatRow::Close],
+        15,
+        true,
+        1,
+        vec![CardAbility::Muster("roach".into())],
+        true,
+    );
+    push_custom(
+        "cirilla_fiona_elen_riannon",
+        Faction::Neutral,
+        CardKind::Unit,
+        vec![CombatRow::Close],
+        15,
+        true,
+        1,
+        vec![CardAbility::Muster("roach".into())],
+        true,
+    );
+    push_custom(
+        "dandelion",
+        Faction::Neutral,
+        CardKind::Unit,
+        vec![CombatRow::Close],
+        2,
+        false,
+        1,
+        vec![CardAbility::UnitHorn],
+        false,
+    );
+    push_custom(
+        "villentretenmerth",
+        Faction::Neutral,
+        CardKind::Unit,
+        vec![CombatRow::Close],
+        7,
+        false,
+        1,
+        vec![CardAbility::ScorchRow(CombatRow::Close)],
+        false,
+    );
+    push_custom(
+        "mysterious_elf",
+        Faction::Neutral,
+        CardKind::Unit,
+        vec![CombatRow::Close],
+        0,
+        true,
+        1,
+        vec![CardAbility::Spy],
+        false,
+    );
+    push_custom(
+        "yennefer_of_vengerberg",
+        Faction::Neutral,
+        CardKind::Unit,
+        vec![CombatRow::Ranged],
+        7,
+        true,
+        1,
+        vec![CardAbility::Medic],
+        false,
+    );
+    push_custom(
+        "blue_stripes_commando",
+        Faction::NorthernRealms,
+        CardKind::Unit,
+        vec![CombatRow::Close],
+        4,
+        false,
+        3,
+        vec![CardAbility::TightBond("blue_stripes".into())],
+        false,
+    );
+    push_custom(
+        "nekker",
+        Faction::Monsters,
+        CardKind::Unit,
+        vec![CombatRow::Close],
+        2,
+        false,
+        3,
+        vec![CardAbility::Muster("nekker".into())],
+        false,
+    );
+    push_custom(
+        "crone_brewess",
+        Faction::Monsters,
+        CardKind::Unit,
+        vec![CombatRow::Close],
+        6,
+        false,
+        1,
+        vec![CardAbility::Muster("crone".into())],
+        false,
+    );
+    push_custom(
+        "crone_weavess",
+        Faction::Monsters,
+        CardKind::Unit,
+        vec![CombatRow::Close],
+        6,
+        false,
+        1,
+        vec![CardAbility::Muster("crone".into())],
+        false,
+    );
+    push_custom(
+        "vampire_bruxa",
+        Faction::Monsters,
+        CardKind::Unit,
+        vec![CombatRow::Close],
+        4,
+        false,
+        1,
+        vec![CardAbility::Muster("vampire".into())],
+        false,
+    );
+    push_custom(
+        "arachas_behemoth",
+        Faction::Monsters,
+        CardKind::Unit,
+        vec![CombatRow::Siege],
+        6,
+        false,
+        1,
+        vec![CardAbility::Muster("arachas".into())],
+        true,
+    );
+    push_custom(
+        "arachas",
+        Faction::Monsters,
+        CardKind::Unit,
+        vec![CombatRow::Close],
+        4,
+        false,
+        3,
+        vec![CardAbility::Muster("arachas".into())],
+        false,
+    );
+    push_custom(
+        "decoy_card",
+        Faction::Neutral,
+        CardKind::Special,
+        vec![],
+        0,
+        false,
+        3,
+        vec![CardAbility::Decoy],
+        false,
+    );
+    push_custom(
+        "commanders_horn",
+        Faction::Neutral,
+        CardKind::Special,
+        vec![],
+        0,
+        false,
+        3,
+        vec![CardAbility::RowHorn],
+        false,
+    );
+    push_custom(
+        "scorch_card",
+        Faction::Neutral,
+        CardKind::Special,
+        vec![],
+        0,
+        false,
+        3,
+        vec![CardAbility::ScorchGlobal],
+        false,
+    );
+    push_custom(
+        "biting_frost",
+        Faction::Neutral,
+        CardKind::Weather,
+        vec![],
+        0,
+        false,
+        3,
+        vec![CardAbility::Weather(WeatherKind::Frost)],
+        false,
+    );
+    push_custom(
+        "clear_weather",
+        Faction::Neutral,
+        CardKind::Weather,
+        vec![],
+        0,
+        false,
+        3,
+        vec![CardAbility::Weather(WeatherKind::Clear)],
+        false,
+    );
+
+    CardCatalog::from_cards(cards).expect("rich 5-faction catalog must build")
+}
+
+fn tiered_world(cat: &CardCatalog) -> WorldCatalog {
+    let nr_leader = cat.leaders_for_faction(Faction::NorthernRealms)[0].id;
+    let nr_units: Vec<CardDefId> = cat
+        .cards()
+        .iter()
+        .filter(|c| c.faction == Faction::NorthernRealms && c.kind == CardKind::Unit)
+        .flat_map(|c| std::iter::repeat_n(c.id, usize::from(c.max_copies)))
+        .take(22)
+        .collect();
+    let deck = DeckList {
+        faction: Faction::NorthernRealms,
+        leader: nr_leader,
+        cards: nr_units,
+    };
+
+    let tiers = [
+        (NpcDifficulty::Novice, "novice", 4),
+        (NpcDifficulty::Adept, "adept", 4),
+        (NpcDifficulty::Veteran, "veteran", 4),
+        (NpcDifficulty::Master, "master", 4),
+    ];
+    let mut npcs = Vec::new();
+    for (diff, prefix, count) in tiers {
+        for idx in 0..count {
+            npcs.push(NpcDef {
+                id: format!("{prefix}_{idx}"),
+                name_key: format!("npc.{prefix}_{idx}"),
+                region_id: "continent".into(),
+                settlement_id: "hub".into(),
+                role: NpcRole::Merchant,
+                faction: Faction::NorthernRealms,
+                difficulty: diff,
+                deck: deck.clone(),
+                crown_reward: 50,
+                guaranteed_drop: None,
+                random_pool: None,
+                quest_line: None,
+            });
+        }
+    }
+
+    WorldCatalog {
+        schema_version: 1,
+        regions: vec![RegionDef {
+            id: "continent".into(),
+            name_key: "region.continent".into(),
+            unlock: UnlockRule::Initial,
+            anchor: MapAnchor { x: 10, y: 10 },
+            settlements: vec![],
+            npcs,
+        }],
+        shops: vec![],
+        tournaments: vec![],
+        base_random_pool: vec![],
+        skellige_random_pool: vec![],
+    }
+}
+
+#[test]
+fn deck_code_round_trip_and_rejection() {
+    let cat = mini_catalog();
+    assert_eq!(DECK_CODE_PREFIX, "gwd1:");
+    assert_eq!(NAMED_DECK_SLOTS, 8);
+
+    // Unsorted valid deck encodes canonically in ascending card_id order and round-trips cleanly.
+    let mut cards = vec![S_DECOY, W_STORM, U_NEUTRAL_HERO];
+    cards.extend(std::iter::repeat_n(U_NR_UNIT, 21));
+    let deck = DeckList {
+        faction: Faction::NorthernRealms,
+        leader: L_NR,
+        cards,
+    };
+    let code = encode_deck_code(&deck, &cat).expect("valid deck encodes");
+    assert_eq!(code, "gwd1:NR|1|10x21,12x1,21x1,22x1");
+
+    let decoded = decode_deck_code(&format!("  {code}\n"), &cat).expect("valid code decodes");
+    assert_eq!(decoded.faction, deck.faction);
+    assert_eq!(decoded.leader, deck.leader);
+    assert_eq!(encode_deck_code(&decoded, &cat).unwrap(), code);
+
+    // NamedDeckSlot serde round-trip
+    let slot = NamedDeckSlot {
+        name: "Temeria Siege".into(),
+        deck: decoded,
+    };
+    let json = serde_json::to_string(&slot).unwrap();
+    let parsed_slot: NamedDeckSlot = serde_json::from_str(&json).unwrap();
+    assert_eq!(parsed_slot, slot);
+
+    // Error interceptions
+    assert!(matches!(
+        decode_deck_code("gwz1:NR|1|10x22", &cat),
+        Err(DeckCodeError::InvalidPrefix)
+    ));
+    assert!(matches!(
+        decode_deck_code("gwd1:NR|1", &cat),
+        Err(DeckCodeError::InvalidFormat(_))
+    ));
+    assert!(matches!(
+        decode_deck_code("gwd1:NR|1|10x22|extra", &cat),
+        Err(DeckCodeError::InvalidFormat(_))
+    ));
+    assert!(matches!(
+        decode_deck_code("gwd1:NE|1|10x22", &cat),
+        Err(DeckCodeError::UnknownFaction(ref code)) if code == "NE"
+    ));
+    assert!(matches!(
+        decode_deck_code("gwd1:NR|1|999x1,10x22", &cat),
+        Err(DeckCodeError::UnknownCard(999))
+    ));
+    assert!(matches!(
+        decode_deck_code("gwd1:NR|1|10x0,12x1", &cat),
+        Err(DeckCodeError::InvalidCount(10, 0))
+    ));
+    assert!(matches!(
+        decode_deck_code("gwd1:NR|1|10x11,10x11", &cat),
+        Err(DeckCodeError::InvalidFormat(_))
+    ));
+    assert!(matches!(
+        decode_deck_code("gwd1:NR|1|10x5", &cat),
+        Err(DeckCodeError::Validation(_))
+    ));
+    assert!(matches!(
+        decode_deck_code("gwd1:NR|1|10x22,20x1", &cat),
+        Err(DeckCodeError::Validation(_))
+    ));
+
+    // Encoding an invalid deck is also rejected via DeckValidator.
+    let invalid = DeckList {
+        faction: Faction::NorthernRealms,
+        leader: L_NR,
+        cards: vec![U_NR_UNIT; 5],
+    };
+    assert!(matches!(
+        encode_deck_code(&invalid, &cat),
+        Err(DeckCodeError::Validation(_))
+    ));
+}
+
+#[test]
+fn deck_analytics_curve_abilities_and_muster_risks() {
+    let cat = rich_five_faction_catalog();
+    let mo_leader = cat.leaders_for_faction(Faction::Monsters)[0].id;
+
+    // Empty deck returns 0 average without divide-by-zero.
+    let empty_deck = DeckList {
+        faction: Faction::Monsters,
+        leader: mo_leader,
+        cards: vec![],
+    };
+    let empty_stats = analyze_deck(&empty_deck, &cat);
+    assert_eq!(empty_stats.total_cards, 0);
+    assert_eq!(empty_stats.avg_unit_strength_x10, 0);
+    assert!(empty_stats.muster_risks.is_empty());
+
+    let id = |slug: &str| cat.get_by_slug(slug).unwrap().id;
+    let deck = DeckList {
+        faction: Faction::Monsters,
+        leader: mo_leader,
+        cards: vec![
+            // Units: Close / Ranged / Siege / Agile + abilities + heroes
+            id("mo_unit_0"),                  // Close, Hero, str 2
+            id("mo_unit_1"),                  // Ranged, str 3
+            id("mo_unit_2"),                  // Siege, str 4
+            id("mo_unit_3"),                  // Agile [Close, Ranged], str 5
+            id("geralt_of_rivia"),            // Close, Hero, str 15, one-way Muster(roach)
+            id("cirilla_fiona_elen_riannon"), // Close, Hero, str 15, one-way Muster(roach)
+            id("dandelion"),                  // Close, str 2, UnitHorn
+            id("villentretenmerth"),          // Close, str 7, ScorchRow
+            id("mysterious_elf"),             // Close, Hero, str 0, Spy
+            id("yennefer_of_vengerberg"),     // Ranged, Hero, str 7, Medic
+            // Bidirectional Muster groups: 3x Nekker (risk), 2x Crone (risk), 1x Vampire (no risk)
+            id("nekker"),
+            id("nekker"),
+            id("nekker"),
+            id("crone_brewess"),
+            id("crone_weavess"),
+            id("vampire_bruxa"),
+            // One-way Arachas Behemoth + only 1x Arachas -> NOT a mutual muster brick
+            id("arachas_behemoth"),
+            id("arachas"),
+            // Specials & Weathers
+            id("decoy_card"),
+            id("commanders_horn"),
+            id("scorch_card"),
+            id("biting_frost"),
+            id("clear_weather"),
+        ],
+    };
+
+    let a: DeckAnalytics = analyze_deck(&deck, &cat);
+    assert_eq!(a.total_cards, 23);
+    assert_eq!(a.unit_count, 18);
+    assert_eq!(a.special_count, 5);
+    assert_eq!(a.hero_count, 5);
+    assert_eq!(
+        a.close_units + a.ranged_units + a.siege_units + a.agile_units,
+        a.unit_count
+    );
+    assert_eq!(a.agile_units, 1);
+    assert_eq!(a.ranged_units, 2);
+    assert_eq!(a.siege_units, 2);
+    assert_eq!(a.close_units, 13);
+    assert_eq!(
+        a.close_strength + a.ranged_strength + a.siege_strength,
+        a.total_base_strength
+    );
+    assert_eq!(a.total_base_strength, 92);
+    assert_eq!(a.avg_unit_strength_x10, (92 * 10) / 18);
+    assert_eq!(a.spy_count, 1);
+    assert_eq!(a.medic_count, 1);
+    assert_eq!(a.decoy_count, 1);
+    assert_eq!(a.horn_count, 2); // Dandelion + Commander's Horn
+    assert_eq!(a.scorch_count, 2); // Villentretenmerth + Scorch
+    assert_eq!(a.weather_count, 2); // Biting Frost + Clear Weather
+    assert_eq!(a.tight_bond_count, 0);
+
+    // Muster risks sorted ascending by group: "crone" then "nekker".
+    assert_eq!(
+        a.muster_risks,
+        vec![
+            MusterRisk {
+                group: "crone".into(),
+                copies_in_deck: 2,
+                card_ids: vec![id("crone_brewess"), id("crone_weavess")],
+            },
+            MusterRisk {
+                group: "nekker".into(),
+                copies_in_deck: 3,
+                card_ids: vec![id("nekker")],
+            },
+        ]
+    );
+
+    // Also verify TightBond counting on a Northern Realms deck.
+    let nr_leader = cat.leaders_for_faction(Faction::NorthernRealms)[0].id;
+    let tb_deck = DeckList {
+        faction: Faction::NorthernRealms,
+        leader: nr_leader,
+        cards: vec![id("blue_stripes_commando"); 3],
+    };
+    assert_eq!(analyze_deck(&tb_deck, &cat).tight_bond_count, 3);
+}
+
+#[test]
+fn draft_session_all_five_factions_legal_decks_and_endgames() {
+    let cat = rich_five_faction_catalog();
+    let world = tiered_world(&cat);
+
+    // 1. Multi-seed 26-pick stress test across ALL 5 factions, adversarially prioritizing
+    //    Special/Weather cards whenever offered to prove the unit-floor clamp never fails.
+    let mut seen_factions = BTreeSet::new();
+    for seed in 1u32..=40 {
+        let mut draft = DraftSession::new(seed);
+        assert_eq!(draft.schema_version, DRAFT_SCHEMA_VERSION);
+        assert_eq!(draft.phase, DraftPhase::PickFaction);
+        assert_eq!(draft.faction_choices.len(), 3);
+        assert_eq!(
+            draft
+                .faction_choices
+                .iter()
+                .copied()
+                .collect::<BTreeSet<_>>()
+                .len(),
+            3
+        );
+        assert!(draft.deck().is_none());
+        assert_eq!(draft.choose_card(0, &cat), Err(DraftError::InvalidPhase));
+        assert_eq!(
+            draft.choose_faction(99, &cat),
+            Err(DraftError::InvalidChoice(99))
+        );
+
+        let fac_idx = (seed as usize) % draft.faction_choices.len();
+        let chosen_faction = draft.faction_choices[fac_idx];
+        seen_factions.insert(chosen_faction);
+
+        draft.choose_faction(fac_idx, &cat).unwrap();
+        assert_eq!(draft.phase, DraftPhase::PickLeader);
+        if chosen_faction == Faction::Skellige {
+            assert_eq!(draft.leader_choices.len(), 2);
+        } else {
+            assert_eq!(draft.leader_choices.len(), 3);
+        }
+
+        let leader_idx = (seed as usize) % draft.leader_choices.len();
+        draft.choose_leader(leader_idx, &cat).unwrap();
+        assert_eq!(draft.phase, DraftPhase::PickCard);
+        assert_eq!(draft.pick_round, 0);
+
+        for expected_round in 0..DRAFT_TOTAL_PICKS {
+            assert_eq!(draft.pick_round, expected_round);
+            assert_eq!(draft.card_choices.len(), 3);
+            // Adversarially pick any Special/Weather option if present.
+            let pick_idx = draft
+                .card_choices
+                .iter()
+                .position(|&cid| cat.get(cid).is_some_and(CardDef::is_special_or_weather))
+                .unwrap_or(
+                    (seed as usize + usize::from(expected_round)) % draft.card_choices.len(),
+                );
+            draft.choose_card(pick_idx, &cat).unwrap();
+        }
+
+        assert_eq!(draft.phase, DraftPhase::ReadyForMatch);
+        assert_eq!(draft.pick_round, DRAFT_TOTAL_PICKS);
+        assert_eq!(draft.picked_cards.len(), usize::from(DRAFT_TOTAL_PICKS));
+        let deck = draft.deck().expect("completed draft exposes deck");
+        let summary = DeckValidator::validate(&deck, &cat, None)
+            .expect("every 26-pick draft branch must produce a legal Witcher 3 deck");
+        assert!(summary.unit_cards >= gwt_core::MIN_DECK_UNITS);
+        assert!(summary.special_cards <= gwt_core::MAX_DECK_SPECIALS);
+    }
+    assert_eq!(
+        seen_factions.len(),
+        5,
+        "multi-seed draft sweep must exercise all 5 playable factions"
+    );
+
+    // 2. 5-win Grandmaster run with escalating opponent difficulty & medal progression.
+    let mut win_run = DraftSession::new(2026);
+    win_run.choose_faction(0, &cat).unwrap();
+    win_run.choose_leader(0, &cat).unwrap();
+    for _ in 0..DRAFT_TOTAL_PICKS {
+        win_run.choose_card(0, &cat).unwrap();
+    }
+
+    let expected_tiers = [
+        NpcDifficulty::Novice,
+        NpcDifficulty::Adept,
+        NpcDifficulty::Veteran,
+        NpcDifficulty::Veteran,
+        NpcDifficulty::Master,
+    ];
+    let expected_medals = [
+        DraftMedal::None,
+        DraftMedal::Bronze,
+        DraftMedal::Silver,
+        DraftMedal::Gold,
+        DraftMedal::Grandmaster,
+    ];
+    let mut fought = BTreeSet::new();
+    for (idx, (&tier, &medal)) in expected_tiers.iter().zip(&expected_medals).enumerate() {
+        let opp_id = {
+            let opp = win_run.next_opponent(&world).expect("opponent available");
+            assert_eq!(opp.difficulty, tier);
+            opp.id.clone()
+        };
+        assert_eq!(win_run.phase, DraftPhase::InMatch);
+        assert!(fought.insert(opp_id.clone()));
+        // Calling next_opponent again while InMatch returns the same opponent idempotently.
+        assert_eq!(win_run.next_opponent(&world).unwrap().id, opp_id);
+
+        let next_phase = win_run.record_match_result(true);
+        assert_eq!(win_run.medal(), medal);
+        if idx + 1 == usize::from(DRAFT_MAX_WINS) {
+            assert_eq!(next_phase, DraftPhase::Completed);
+        } else {
+            assert_eq!(next_phase, DraftPhase::ReadyForMatch);
+        }
+    }
+    assert!(win_run.next_opponent(&world).is_none());
+
+    // 3. 3-loss elimination endgame (2 wins + 3 losses -> Bronze medal).
+    let mut loss_run = DraftSession::new(777);
+    loss_run.choose_faction(0, &cat).unwrap();
+    loss_run.choose_leader(0, &cat).unwrap();
+    for _ in 0..DRAFT_TOTAL_PICKS {
+        loss_run.choose_card(0, &cat).unwrap();
+    }
+    for _ in 0..2 {
+        assert!(loss_run.next_opponent(&world).is_some());
+        assert_eq!(
+            loss_run.record_match_result(true),
+            DraftPhase::ReadyForMatch
+        );
+    }
+    for loss_idx in 0..DRAFT_MAX_LOSSES {
+        assert!(loss_run.next_opponent(&world).is_some());
+        let phase = loss_run.record_match_result(false);
+        if loss_idx + 1 == DRAFT_MAX_LOSSES {
+            assert_eq!(phase, DraftPhase::Completed);
+        } else {
+            assert_eq!(phase, DraftPhase::ReadyForMatch);
+        }
+    }
+    assert_eq!(loss_run.wins, 2);
+    assert_eq!(loss_run.losses, 3);
+    assert_eq!(loss_run.medal(), DraftMedal::Bronze);
+    assert!(loss_run.next_opponent(&world).is_none());
+
+    // DraftStats serde check
+    let stats = DraftStats {
+        runs_started: 2,
+        runs_cleared: 1,
+        best_wins: 5,
+        total_wins: 7,
+        total_losses: 3,
+    };
+    let stats_json = serde_json::to_string(&stats).unwrap();
+    assert_eq!(
+        serde_json::from_str::<DraftStats>(&stats_json).unwrap(),
+        stats
+    );
+}
+
+#[test]
+fn gauntlet_session_tier_escalation_recent_window_and_loss_termination() {
+    let cat = rich_five_faction_catalog();
+    let world = tiered_world(&cat);
+
+    let nr_leader = cat.leaders_for_faction(Faction::NorthernRealms)[0].id;
+    let nr_cards: Vec<CardDefId> = cat
+        .cards()
+        .iter()
+        .filter(|c| c.faction == Faction::NorthernRealms && c.kind == CardKind::Unit)
+        .flat_map(|c| std::iter::repeat_n(c.id, usize::from(c.max_copies)))
+        .take(22)
+        .collect();
+    let valid_deck = DeckList {
+        faction: Faction::NorthernRealms,
+        leader: nr_leader,
+        cards: nr_cards,
+    };
+
+    // Invalid deck rejected on start.
+    let invalid_deck = DeckList {
+        faction: Faction::NorthernRealms,
+        leader: nr_leader,
+        cards: vec![],
+    };
+    assert!(GauntletSession::start(1, invalid_deck, &cat).is_err());
+
+    let mut run = GauntletSession::start(9001, valid_deck, &cat).expect("valid gauntlet start");
+    assert_eq!(run.schema_version, GAUNTLET_SCHEMA_VERSION);
+    assert!(run.active);
+    assert_eq!(run.streak, 0);
+
+    let expected_tiers = [
+        NpcDifficulty::Novice,  // streak 0
+        NpcDifficulty::Novice,  // streak 1
+        NpcDifficulty::Adept,   // streak 2
+        NpcDifficulty::Adept,   // streak 3
+        NpcDifficulty::Veteran, // streak 4
+        NpcDifficulty::Veteran, // streak 5
+        NpcDifficulty::Veteran, // streak 6
+        NpcDifficulty::Master,  // streak 7
+        NpcDifficulty::Master,  // streak 8
+        NpcDifficulty::Master,  // streak 9
+    ];
+
+    for (win_num, &expected_tier) in expected_tiers.iter().enumerate() {
+        assert_eq!(run.current_tier(), expected_tier);
+        let prior_recent = run.recent_opponents.clone();
+        let opp_id = {
+            let opp = run.next_opponent(&world).expect("opponent found");
+            assert!(
+                opp.difficulty >= expected_tier,
+                "opponent {:?} must be at least {:?}",
+                opp.difficulty,
+                expected_tier
+            );
+            assert!(
+                !prior_recent.contains(&opp.id),
+                "opponent {} should not repeat within recent 8-opponent window",
+                opp.id
+            );
+            opp.id.clone()
+        };
+        // Idempotent while match is pending.
+        assert_eq!(run.next_opponent(&world).unwrap().id, opp_id);
+        assert!(run.record_match_result(true));
+        assert_eq!(run.streak, u16::try_from(win_num + 1).unwrap());
+        assert!(run.current_opponent_id.is_none());
+        assert!(run.recent_opponents.len() <= 8);
+    }
+
+    // Loss terminates the gauntlet run cleanly.
+    assert!(run.next_opponent(&world).is_some());
+    assert!(!run.record_match_result(false));
+    assert!(!run.active);
+    assert_eq!(run.streak, 10);
+    assert!(run.next_opponent(&world).is_none());
+    assert!(!run.record_match_result(true));
+
+    // GauntletStats serde round-trip.
+    let mut best_by_faction = BTreeMap::new();
+    best_by_faction.insert(Faction::NorthernRealms, 10);
+    let stats = GauntletStats {
+        runs_started: 1,
+        best_streak: 10,
+        total_wins: 10,
+        best_by_faction,
+    };
+    let json = serde_json::to_string(&stats).unwrap();
+    assert_eq!(serde_json::from_str::<GauntletStats>(&json).unwrap(), stats);
 }

@@ -30,6 +30,7 @@ pub enum OpponentKind {
     Ai(AiDifficulty),
     ClassicNpc,
     Local2P,
+    AiSpectate,
     ExternalGwi,
 }
 
@@ -41,7 +42,8 @@ impl OpponentKind {
             Self::Ai(AiDifficulty::Veteran) => Self::Ai(AiDifficulty::Master),
             Self::Ai(AiDifficulty::Master) => Self::ClassicNpc,
             Self::ClassicNpc => Self::Local2P,
-            Self::Local2P => {
+            Self::Local2P => Self::AiSpectate,
+            Self::AiSpectate => {
                 if has_external {
                     Self::ExternalGwi
                 } else {
@@ -58,7 +60,7 @@ impl OpponentKind {
                 if has_external {
                     Self::ExternalGwi
                 } else {
-                    Self::Local2P
+                    Self::AiSpectate
                 }
             }
             Self::Ai(AiDifficulty::Adept) => Self::Ai(AiDifficulty::Novice),
@@ -66,7 +68,8 @@ impl OpponentKind {
             Self::Ai(AiDifficulty::Master) => Self::Ai(AiDifficulty::Veteran),
             Self::ClassicNpc => Self::Ai(AiDifficulty::Master),
             Self::Local2P => Self::ClassicNpc,
-            Self::ExternalGwi => Self::Local2P,
+            Self::AiSpectate => Self::Local2P,
+            Self::ExternalGwi => Self::AiSpectate,
         }
     }
 
@@ -113,6 +116,13 @@ impl OpponentKind {
                 "本地雙人熱座 (Local 2P)",
                 "Local 2P Hotseat",
                 "ローカル2人対戦 (2P)",
+            ),
+            Self::AiSpectate => pick4(
+                locale,
+                "AI vs AI 观战模式 (Spectate)",
+                "AI vs AI 觀戰模式 (Spectate)",
+                "AI vs AI Spectate",
+                "AI vs AI 観戦モード",
             ),
             Self::ExternalGwi => pick4(
                 locale,
@@ -161,7 +171,7 @@ pub struct PlayHubState {
 impl PlayHubState {
     pub fn items_in_category(&self) -> usize {
         match self.category {
-            0 => 3, // Quick Match, Local 2P, Daily Challenge
+            0 => 5, // Quick Match, Local 2P, Daily Challenge, Tavern Draft, Endless Gauntlet
             1 => 4, // Continent Career, Dual Tournaments, Tactical Puzzles, Interactive Tutorials
             _ => 6, // Pixel Gallery, Deck Builder, Collection Binder, Replays & Coach, Achievements, Workshop
         }
@@ -172,6 +182,7 @@ impl PlayHubState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuickDeckChoice {
     Preset(usize),
+    NamedSlot(usize),
     FreeDeck,
     CareerDeck,
 }
@@ -187,6 +198,8 @@ pub struct QuickSetupState {
     pub p2_faction_idx: usize,
     pub p2_preset_idx: usize,
     pub p2_leader_idx: usize,
+    pub p1_ai_diff: AiDifficulty,
+    pub p2_ai_diff: AiDifficulty,
     pub npc_idx: usize,
     pub seed: u32,
     pub focus_buttons: bool,
@@ -211,12 +224,37 @@ impl QuickSetupState {
             p2_faction_idx: 1, // Nilfgaard
             p2_preset_idx: 0,
             p2_leader_idx: 0,
+            p1_ai_diff: AiDifficulty::Veteran,
+            p2_ai_diff: AiDifficulty::Veteran,
             npc_idx: 0,
             seed: 20261220,
             focus_buttons: false,
             button_cursor: 0,
             hovered_mode_pill: false,
         }
+    }
+
+    pub fn cycle_spectate_diffs(&mut self, forward: bool) {
+        const PAIRS: [(AiDifficulty, AiDifficulty); 6] = [
+            (AiDifficulty::Veteran, AiDifficulty::Veteran),
+            (AiDifficulty::Master, AiDifficulty::Master),
+            (AiDifficulty::Adept, AiDifficulty::Master),
+            (AiDifficulty::Master, AiDifficulty::Adept),
+            (AiDifficulty::Novice, AiDifficulty::Veteran),
+            (AiDifficulty::Adept, AiDifficulty::Adept),
+        ];
+        let cur = PAIRS
+            .iter()
+            .position(|&p| p == (self.p1_ai_diff, self.p2_ai_diff))
+            .unwrap_or(0);
+        let next = if forward {
+            (cur + 1) % PAIRS.len()
+        } else {
+            (cur + PAIRS.len() - 1) % PAIRS.len()
+        };
+        let (d1, d2) = PAIRS[next];
+        self.p1_ai_diff = d1;
+        self.p2_ai_diff = d2;
     }
 
     pub fn p1_faction(&self) -> Faction {
@@ -244,6 +282,14 @@ impl QuickSetupState {
             .into_iter()
             .map(QuickDeckChoice::Preset)
             .collect();
+        for (slot_idx, slot) in progress.named_decks.iter().enumerate() {
+            if let Some(named) = slot
+                && named.deck.faction == faction
+                && DeckValidator::validate(&named.deck, &data.catalog, None).is_ok()
+            {
+                opts.push(QuickDeckChoice::NamedSlot(slot_idx));
+            }
+        }
         if let Some(fd) = progress.free_decks.get(&faction)
             && DeckValidator::validate(fd, &data.catalog, None).is_ok()
         {
@@ -290,6 +336,7 @@ impl QuickSetupState {
         };
         let leader_id = match self.selected_deck_choice(is_p1, data, career, progress)? {
             QuickDeckChoice::Preset(pi) => data.presets.get(pi)?.deck.leader,
+            QuickDeckChoice::NamedSlot(si) => progress.named_decks.get(si)?.as_ref()?.deck.leader,
             QuickDeckChoice::FreeDeck => progress.free_decks.get(&faction)?.leader,
             QuickDeckChoice::CareerDeck => career.saved_decks.get(&faction)?.leader,
         };
@@ -322,6 +369,12 @@ impl QuickSetupState {
                 .presets
                 .get(pi)
                 .map(|p| p.deck.clone())
+                .unwrap_or_else(|| data.starter_deck.clone()),
+            Some(QuickDeckChoice::NamedSlot(si)) => progress
+                .named_decks
+                .get(si)
+                .and_then(|s| s.as_ref())
+                .map(|s| s.deck.clone())
                 .unwrap_or_else(|| data.starter_deck.clone()),
             Some(QuickDeckChoice::FreeDeck) => progress
                 .free_decks
@@ -357,6 +410,12 @@ impl QuickSetupState {
                 .get(pi)
                 .map(|p| data.tr(locale, &p.name_key).to_string())
                 .unwrap_or_else(|| "Starter".into()),
+            Some(QuickDeckChoice::NamedSlot(si)) => progress
+                .named_decks
+                .get(si)
+                .and_then(|s| s.as_ref())
+                .map(|s| format!("★ #{} {}", si + 1, s.name))
+                .unwrap_or_else(|| format!("★ Slot #{}", si + 1)),
             Some(QuickDeckChoice::FreeDeck) => pick4(
                 locale,
                 "★ 自建自由牌组",
@@ -391,6 +450,25 @@ impl QuickSetupState {
                 .get(pi)
                 .filter(|p| !p.desc_key.is_empty())
                 .map(|p| data.tr(locale, &p.desc_key).to_string())
+                .unwrap_or_default(),
+            Some(QuickDeckChoice::NamedSlot(si)) => progress
+                .named_decks
+                .get(si)
+                .and_then(|s| s.as_ref())
+                .map(|s| {
+                    format!(
+                        "{}: #{} {}",
+                        pick4(
+                            locale,
+                            "命名自由卡组槽",
+                            "命名自由卡組槽",
+                            "Named Free Slot",
+                            "名前付きスロット"
+                        ),
+                        si + 1,
+                        s.name
+                    )
+                })
                 .unwrap_or_default(),
             Some(QuickDeckChoice::FreeDeck) => pick4(
                 locale,
@@ -983,6 +1061,46 @@ pub fn render_play_hub(
                 )
                 .to_string(),
             ),
+            (
+                pick4(
+                    locale,
+                    "酒馆轮抽竞技场 (Tavern Draft)",
+                    "酒館輪抽競技場 (Tavern Draft)",
+                    "Tavern Draft Arena (5W / 3L)",
+                    "酒場ドラフト闘技場 (5勝/3敗)",
+                ),
+                "NEW",
+                true,
+                Faction::ScoiaTael,
+                pick4(
+                    locale,
+                    "3选1阵营 → 3选1领袖 → 26轮3选1现场组牌，冲击5胜大宗师勋章（3败出局，支持断点续玩，不污染生涯）。",
+                    "3選1陣營 → 3選1領袖 → 26輪3選1現場組牌，衝擊5勝大宗師勳章（3敗出局，支援斷點續玩，不污染生涯）。",
+                    "Pick 1-of-3 faction, leader & 26 cards into a legal W3 deck; race to 5 wins before 3 losses with mid-run resume.",
+                    "3択で勢力・リーダー・26枚を選び即席デッキを構築。3敗前に5勝を目指せ（中断再開対応）。",
+                )
+                .to_string(),
+            ),
+            (
+                pick4(
+                    locale,
+                    "无尽连胜挑战 (Tavern Gauntlet)",
+                    "無盡連勝挑戰 (Tavern Gauntlet)",
+                    "Tavern Endless Gauntlet",
+                    "酒場エンドレス連勝挑戦",
+                ),
+                "NEW",
+                true,
+                Faction::Monsters,
+                pick4(
+                    locale,
+                    "携带任意合法牌组迎战阶梯升级的原版72位NPC（新手→熟练→老手→大师），冲刺全阵营最高连胜纪录！",
+                    "攜帶任意合法牌組迎戰階梯升級的原版72位NPC（新手→熟練→老手→大師），衝刺全陣營最高連勝紀錄！",
+                    "Take any legal deck into escalating NPC tiers (Novice to Master) and climb per-faction streak leaderboards!",
+                    "任意の合法デッキで段階的に強くなる原作72NPCに挑み、勢力別最高連勝記録を更新せよ！",
+                )
+                .to_string(),
+            ),
         ],
         1 => vec![
             (
@@ -1523,6 +1641,33 @@ pub fn render_quick_setup(
         )
     };
 
+    let r7 = if state.opponent == OpponentKind::AiSpectate {
+        let p2_lbl = if external_engine_cmd.is_some() {
+            "GWI".to_owned()
+        } else {
+            state.p2_ai_diff.as_str().to_owned()
+        };
+        (
+            pick4(
+                locale,
+                "观战 AI 难度 (P1/P2)",
+                "觀戰 AI 難度 (P1/P2)",
+                "Spectate AI Tiers",
+                "観戦AI難易度 (P1/P2)",
+            ),
+            format!(
+                "{} vs {p2_lbl} (#{})",
+                state.p1_ai_diff.as_str(),
+                state.seed
+            ),
+        )
+    } else {
+        (
+            pick4(locale, "随机种子", "隨機種子", "Match Seed", "乱数シード"),
+            format!("#{}", state.seed),
+        )
+    };
+
     let rows: [(&str, String); QuickSetupState::ROW_COUNT] = [
         (
             pick4(locale, "P1 阵营", "P1 陣營", "P1 Faction", "P1 勢力"),
@@ -1543,10 +1688,7 @@ pub fn render_quick_setup(
         r4,
         r5,
         r6,
-        (
-            pick4(locale, "随机种子", "隨機種子", "Match Seed", "乱数シード"),
-            format!("#{}", state.seed),
-        ),
+        r7,
     ];
 
     let stride: u16 = if left.height >= (QuickSetupState::ROW_COUNT as u16) * 2 - 1 {

@@ -12,7 +12,8 @@ use crate::input::{AnimSpeed, ControlConfig, PassConfirmMode};
 use crate::renderer::halfblock::GraphicsMode;
 use crate::theme::ThemeId;
 use gwt_core::{
-    AchievementTracker, CareerState, CustomPuzzle, DailyScore, DeckList, Faction, ReplayRecord,
+    AchievementTracker, CareerState, CustomPuzzle, DailyScore, DeckList, DraftSession, DraftStats,
+    Faction, GauntletSession, GauntletStats, NAMED_DECK_SLOTS, NamedDeckSlot, ReplayRecord,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -40,10 +41,34 @@ pub struct ProgressRecord {
     pub workshop_puzzles: Vec<CustomPuzzle>,
     #[serde(default)]
     pub free_decks: BTreeMap<Faction, DeckList>,
+    #[serde(default = "default_named_decks")]
+    pub named_decks: Vec<Option<NamedDeckSlot>>,
+    #[serde(default)]
+    pub active_draft: Option<DraftSession>,
+    #[serde(default)]
+    pub draft_stats: DraftStats,
+    #[serde(default)]
+    pub active_gauntlet: Option<GauntletSession>,
+    #[serde(default)]
+    pub gauntlet_stats: GauntletStats,
 }
 
 const fn default_progress_schema() -> u8 {
     1
+}
+
+fn default_named_decks() -> Vec<Option<NamedDeckSlot>> {
+    vec![None; NAMED_DECK_SLOTS]
+}
+
+impl ProgressRecord {
+    pub fn ensure_named_slots(&mut self) {
+        if self.named_decks.len() < NAMED_DECK_SLOTS {
+            self.named_decks.resize(NAMED_DECK_SLOTS, None);
+        } else if self.named_decks.len() > NAMED_DECK_SLOTS {
+            self.named_decks.truncate(NAMED_DECK_SLOTS);
+        }
+    }
 }
 
 impl Default for ProgressRecord {
@@ -56,6 +81,11 @@ impl Default for ProgressRecord {
             achievements: AchievementTracker::default(),
             workshop_puzzles: Vec::new(),
             free_decks: BTreeMap::new(),
+            named_decks: default_named_decks(),
+            active_draft: None,
+            draft_stats: DraftStats::default(),
+            active_gauntlet: None,
+            gauntlet_stats: GauntletStats::default(),
         }
     }
 }
@@ -223,7 +253,10 @@ impl Storage {
 
     pub fn load_progress(&self) -> (ProgressRecord, Option<String>) {
         match self.read::<ProgressRecord>("progress.v1.json") {
-            Ok(Some(val)) => (val, None),
+            Ok(Some(mut val)) => {
+                val.ensure_named_slots();
+                (val, None)
+            }
             Ok(None) => (ProgressRecord::default(), None),
             Err(err) => (ProgressRecord::default(), Some(err.to_string())),
         }

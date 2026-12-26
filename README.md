@@ -14,10 +14,13 @@ The project targets the Complete Edition 1.31 / 4.04 card pool and rules: 185 ca
   - **Skellige** revives up to two eligible units from its graveyard at the start of round three.
 
   This project does not add custom card abilities or use mechanics from the standalone online *Gwent* game.
-- **Full terminal game**: Ratatui interface with keyboard, mouse, and gamepad input; multiple game modes and screens include local matches, career, deck building, collection, puzzles, tutorials, daily play, workshop, achievements, replays, and post-match Coach review.
-- **Global Free Mode & Career Mode**: Switch between progression-locked Career Mode and Free Mode (`free_mode` in `settings.json`, toggled from the header mode pill, screen shortcut, or Settings). Free Mode opens all 185 cards, 22 leaders, independent per-faction `free_decks` (`progress.v1.json`), all 6 regions, both 4-round tournaments, and sparring against any of the 72 canonical NPC opponents without modifying career unlocks, crowns, or achievements.
-- **Standalone AI engine**: `gwt-engine` offers macro-strategy search, legal-action and position-evaluation commands, and puzzle solving through GWI v1.
-- **Original pixel-art assets**: 201 original `.px v3` sprites, including all 185 card entries, 22 leader portraits, faction emblems, UI art, and a Continent map. Character portraits use an original 16-bit, Final Fantasy Record Keeper (FFRK)-inspired chibi presentation; monsters, heraldry, and maps use original pixel-art designs. No game-extracted artwork is included.
+- **Full terminal game**: Ratatui interface with keyboard, mouse, and gamepad input; includes local matches, AI vs AI spectator mode, career (with 22-settlement map selection, visual tournament brackets, and Miraculous Guide quick source jumps), deck building, collection, puzzles, tutorials, daily play, workshop, achievements, replays, and post-match Coach review with What-If branch play.
+- **Global Free Mode & Career Mode**: Switch between progression-locked Career Mode and Free Mode (`free_mode` in `settings.json`, toggled from the header mode pill, screen shortcut, or Settings). Free Mode opens all 185 cards, 22 leaders, 8 named custom deck slots (`free_decks` in `progress.v1.json`) with preset cloning, sorting/ability filtering, tactical curve & muster analytics, portable `gwd1:` share codes (OSC 52), all 6 regions, both 4-round tournaments, and sparring against any of the 72 canonical NPC opponents without modifying career unlocks, crowns, or achievements.
+- **Tavern Draft Arena & Gauntlet**: Play the 26-round 3-pick Tavern Draft Arena (5-win / 3-loss run with medals and save-and-resume support) or test your deck in the endless Tavern Gauntlet win-streak challenge.
+- **Expanded official puzzles & Tavern Banter**: 24 verified puzzles (including 6 *Blood and Wine* themed challenges across `[4/6/7/7]` tiers) and 32 named NPC banter sets across all four locales.
+- **Sturdier AI & livelier battlefield**: Macro-strategy, R1 anti-forfeit Pass valuation, and Master-level Bayesian inference operate strictly on masked `BotView` data; the six-row battlefield, raised hand, and Mulligan exchange modal show full pixel-portrait card faces with event animations and round-result banners.
+- **Standalone AI engine & benchmark arena**: `gwt-engine` offers macro-strategy search, legal-action and position-evaluation commands, puzzle solving through GWI v1, and headless self-play benchmarking via `--arena`.
+- **Original pixel-art assets & local override tools**: 201 original `.px v3` sprites, including all 185 card entries, 22 leader portraits, faction emblems, UI art, and a Continent map. Character portraits use an original 16-bit, Final Fantasy Record Keeper (FFRK)-inspired chibi presentation; monsters, heraldry, and maps use original pixel-art designs. No game-extracted artwork is included. Local custom overrides can be batch-converted into `assets_override/` with `tools/img2px.py --batch` (and `--map-clean` for maps).
 - **Four locales**: Simplified Chinese (`zh-CN`), Traditional Chinese (`zh-TW`), English (`en`), and Japanese (`ja`).
 - **Terminal-friendly rendering**: TrueColor half-block rendering with a text-only fallback, seven themes including a monochrome high-contrast theme, and a standalone sprite gallery.
 - **Local-first and private**: No network or audio dependencies. AI and external engines receive masked `BotView` position data rather than unrevealed opponent information.
@@ -66,6 +69,12 @@ target/release/gwt --engine-p2 "target/release/gwt-engine"
 
 # Start the included sample bot instead
 target/release/gwt --engine-p2 "python tools/sample_gwi_bot.py"
+
+# Run a headless AI vs AI benchmark arena and output JSON
+target/release/gwt-engine --arena --games 2 --p1 NR --p2 NG --diff-p1 Adept --diff-p2 Adept --seed 42 --json
+
+# Batch-convert local custom PNG overrides into assets_override/sprites/
+python tools/img2px.py --batch ./my_pngs --out-dir assets_override/sprites --map-clean
 ```
 
 On Windows, use `target\release\gwt.exe` and `target\release\gwt-engine.exe` (or the paths in the downloaded release archive).
@@ -83,6 +92,18 @@ On Windows, use `target\release\gwt.exe` and `target\release\gwt-engine.exe` (or
 | `--preview` | Launch the standalone `.px v3` gallery |
 | `-V`, `--version` | Print version and license notice |
 | `-h`, `--help` | Print CLI usage |
+
+### `gwt-engine --arena` options
+
+| Option | Description |
+| --- | --- |
+| `--games <N>` | Number of deterministic self-play games (default: `4`) |
+| `--p1 <NR\|NG\|ST\|MO\|SK>` | Player 1 faction (default: `NR`) |
+| `--p2 <NR\|NG\|ST\|MO\|SK>` | Player 2 faction (default: `NG`) |
+| `--diff-p1 <Novice\|Adept\|Veteran\|Master>` | Player 1 AI difficulty (default: `Adept`) |
+| `--diff-p2 <Novice\|Adept\|Veteran\|Master>` | Player 2 AI difficulty (default: `Adept`) |
+| `--seed <N>` | Base PRNG seed (default: `42`) |
+| `--json` | Emit machine-readable `ArenaReport` JSON |
 
 ## GWI v1 quick reference
 

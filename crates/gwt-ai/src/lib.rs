@@ -227,8 +227,8 @@ fn parse_compat_leader(name: &str) -> Result<LeaderAbility, String> {
 }
 
 pub use coach::{
-    CoachMoveFeedback, CoachRating, CoachReport, CoachTag, scan_decisions_coach,
-    scan_decisions_coach_with_progress,
+    CoachMoveFeedback, CoachRating, CoachReport, CoachTag, WhatIfBranch, build_coach_what_if_state,
+    scan_decisions_coach, scan_decisions_coach_with_progress,
 };
 pub use eval::{MacroEvaluation, evaluate_position};
 pub use gwi::{GwiSession, run_gwi_stdio, run_gwi_threaded_stdio};
@@ -745,5 +745,704 @@ mod tests {
         assert_eq!(report.games_played, 1);
         assert!(report.avg_plies.is_finite());
         assert!(report.p1_win_rate().is_finite());
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // W6.5-C1 AI behavior regression suite (R1 anti-tanking & per-difficulty pass pacing).
+    // ---------------------------------------------------------------------------------------
+
+    const ALL_DIFFICULTIES: [AiDifficulty; 4] = [
+        AiDifficulty::Novice,
+        AiDifficulty::Adept,
+        AiDifficulty::Veteran,
+        AiDifficulty::Master,
+    ];
+
+    const NR_HAND: [&str; 11] = [
+        "redanian_foot_soldier",
+        "redanian_foot_soldier",
+        "poor_fucking_infantry",
+        "poor_fucking_infantry",
+        "poor_fucking_infantry",
+        "blue_stripes_commando",
+        "blue_stripes_commando",
+        "catapult",
+        "catapult",
+        "ballista",
+        "siege_tower",
+    ];
+
+    const NG_HAND: [&str; 10] = [
+        "black_infantry_archer",
+        "black_infantry_archer",
+        "impera_brigade_guard",
+        "impera_brigade_guard",
+        "nausicaa_cavalry_rider",
+        "nausicaa_cavalry_rider",
+        "siege_engineer",
+        "heavy_zerrikanian_fire_scorpion",
+        "renuald_aep_matsen",
+        "cynthia",
+    ];
+
+    fn push_hand(state: &mut MatchState, catalog: &CardCatalog, side: Side, slugs: &[&str]) {
+        for slug in slugs {
+            let inst = state.alloc_instance(card_id(catalog, slug));
+            state.player_mut(side).hand.push(inst);
+        }
+    }
+
+    fn push_deck(state: &mut MatchState, catalog: &CardCatalog, side: Side, slugs: &[&str]) {
+        for slug in slugs {
+            let inst = state.alloc_instance(card_id(catalog, slug));
+            state.player_mut(side).deck.push(inst);
+        }
+    }
+
+    fn push_board(
+        state: &mut MatchState,
+        catalog: &CardCatalog,
+        side: Side,
+        row: CombatRow,
+        slugs: &[&str],
+    ) {
+        for slug in slugs {
+            let inst = state.alloc_instance(card_id(catalog, slug));
+            state.board.row_mut(side, row).units.push(inst);
+        }
+    }
+
+    /// Northern Realms (P1) vs Nilfgaard (P2) clean R1 sandbox with filled decks.
+    fn nr_vs_ng_sandbox(catalog: &CardCatalog, starter: Side, seed: u32) -> MatchState {
+        let nr_leader = card_id(catalog, "foltest_lord_commander_of_the_north");
+        let ng_leader = card_id(catalog, "emhyr_his_imperial_majesty");
+        let mut state = MatchState::new_sandbox(
+            catalog,
+            [Faction::NorthernRealms, Faction::Nilfgaard],
+            [nr_leader, ng_leader],
+            starter,
+            seed,
+        )
+        .expect("sandbox");
+        push_deck(
+            &mut state,
+            catalog,
+            Side::P1,
+            &[
+                "ballista",
+                "siege_tower",
+                "sabrina_glevissig",
+                "sheldon_skaggs",
+            ],
+        );
+        push_deck(
+            &mut state,
+            catalog,
+            Side::P2,
+            &["puttkammer", "albrich", "vreemde", "cynthia"],
+        );
+        state
+    }
+
+    fn assert_never_passes(view: &gwt_core::BotView, catalog: &CardCatalog, label: &str) {
+        assert!(view.legal_actions.contains(&PlayerAction::Pass));
+        for diff in ALL_DIFFICULTIES {
+            for seed in [3_u64, 71] {
+                let res = choose_action(view, catalog, fast_config(diff, seed)).expect("action");
+                assert_ne!(
+                    res.best_action,
+                    PlayerAction::Pass,
+                    "{label}: {diff:?} (seed {seed}) must contest R1 instead of passing"
+                );
+                assert!(
+                    matches!(
+                        res.best_action,
+                        PlayerAction::PlayCard { .. } | PlayerAction::UseLeader
+                    ),
+                    "{label}: {diff:?} expected a card play, got {:?}",
+                    res.best_action
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn r1_stennis_spy_opening_never_tanks_any_difficulty() {
+        // Reproduces the field report: P1 opens R1 by playing Prince Stennis (Spy) onto P2's
+        // board, so P2 "leads" 5-0 with H=10 vs H=11. P2 must answer with cards at every tier.
+        let catalog = embedded_catalog();
+        let mut state = nr_vs_ng_sandbox(&catalog, Side::P2, 61);
+        push_board(
+            &mut state,
+            &catalog,
+            Side::P2,
+            CombatRow::Close,
+            &["prince_stennis"],
+        );
+        push_hand(&mut state, &catalog, Side::P1, &NR_HAND);
+        push_hand(&mut state, &catalog, Side::P2, &NG_HAND);
+
+        let view = state.bot_view(Side::P2, &catalog);
+        assert_eq!(view.totals[Side::P2.index()], 5);
+        assert_eq!(view.totals[Side::P1.index()], 0);
+        assert_eq!(view.my_hand.len(), 10);
+        assert_eq!(view.opp_hand_count, 11);
+        assert_never_passes(&view, &catalog, "stennis opening");
+    }
+
+    #[test]
+    fn r1_empty_board_opening_never_tanks_any_difficulty() {
+        let catalog = embedded_catalog();
+        let mut state = nr_vs_ng_sandbox(&catalog, Side::P1, 67);
+        push_hand(&mut state, &catalog, Side::P1, &NR_HAND[..10]);
+        push_hand(&mut state, &catalog, Side::P2, &NG_HAND);
+
+        let view = state.bot_view(Side::P1, &catalog);
+        assert_eq!(view.totals, [0, 0]);
+        assert_never_passes(&view, &catalog, "0-0 opening");
+    }
+
+    #[test]
+    fn r1_hopeless_deficit_triggers_strategic_pass() {
+        // After 3 vs 4 plays P1 trails 13-50 (-37) with an equal-or-better hand (6 vs 5) and no
+        // weather / scorch / horn comeback: Veteran and Master save cards with a strategic pass.
+        let catalog = embedded_catalog();
+        let mut state = nr_vs_ng_sandbox(&catalog, Side::P1, 73);
+        state.player_mut(Side::P1).leader_used = true;
+        state.player_mut(Side::P2).leader_used = true;
+        push_board(
+            &mut state,
+            &catalog,
+            Side::P1,
+            CombatRow::Siege,
+            &["ballista", "siege_tower"],
+        );
+        push_board(
+            &mut state,
+            &catalog,
+            Side::P1,
+            CombatRow::Close,
+            &["redanian_foot_soldier"],
+        );
+        push_board(
+            &mut state,
+            &catalog,
+            Side::P2,
+            CombatRow::Close,
+            &[
+                "geralt_of_rivia",
+                "cirilla_fiona_elen_riannon",
+                "letho_of_gulet",
+                "menno_coehoorn",
+            ],
+        );
+        push_hand(
+            &mut state,
+            &catalog,
+            Side::P1,
+            &[
+                "redanian_foot_soldier",
+                "ballista",
+                "siege_tower",
+                "catapult",
+                "sabrina_glevissig",
+                "sheldon_skaggs",
+            ],
+        );
+        push_hand(&mut state, &catalog, Side::P2, &NG_HAND[..5]);
+
+        let view = state.bot_view(Side::P1, &catalog);
+        let diff = view.totals[Side::P1.index()] as i32 - view.totals[Side::P2.index()] as i32;
+        assert!(diff <= -32, "fixture must trail by >= 32 (got {diff})");
+        for difficulty in [AiDifficulty::Veteran, AiDifficulty::Master] {
+            let res = choose_action(&view, &catalog, fast_config(difficulty, 79)).expect("action");
+            assert_eq!(
+                res.best_action,
+                PlayerAction::Pass,
+                "{difficulty:?} should concede a hopeless R1 and keep its cards"
+            );
+        }
+    }
+
+    #[test]
+    fn r2_dry_pass_when_ahead_and_no_suicide_when_behind() {
+        let catalog = embedded_catalog();
+
+        // (2, 1): P1 won R1, fresh 0-0 R2, vanilla units only (no spy) -> classic Dry Pass.
+        let mut dry = nr_vs_ng_sandbox(&catalog, Side::P1, 83);
+        dry.round = 2;
+        dry.player_mut(Side::P1).gems = 2;
+        dry.player_mut(Side::P2).gems = 1;
+        dry.player_mut(Side::P1).leader_used = true;
+        dry.player_mut(Side::P2).leader_used = true;
+        push_hand(
+            &mut dry,
+            &catalog,
+            Side::P1,
+            &[
+                "ballista",
+                "siege_tower",
+                "sabrina_glevissig",
+                "sheldon_skaggs",
+            ],
+        );
+        push_hand(&mut dry, &catalog, Side::P2, &NG_HAND[..4]);
+        let dry_view = dry.bot_view(Side::P1, &catalog);
+        for difficulty in [AiDifficulty::Veteran, AiDifficulty::Master] {
+            let res =
+                choose_action(&dry_view, &catalog, fast_config(difficulty, 89)).expect("action");
+            assert_eq!(
+                res.best_action,
+                PlayerAction::Pass,
+                "{difficulty:?} should Dry Pass R2 (2, 1) at 0-0 without a spy"
+            );
+        }
+
+        // (1, 2): P1 lost R1 -> never pass at 0-0 nor while trailing.
+        let mut survive = dry.clone();
+        survive.player_mut(Side::P1).gems = 1;
+        survive.player_mut(Side::P2).gems = 2;
+        let fresh_view = survive.bot_view(Side::P1, &catalog);
+        push_board(
+            &mut survive,
+            &catalog,
+            Side::P2,
+            CombatRow::Ranged,
+            &["black_infantry_archer"],
+        );
+        let trailing_view = survive.bot_view(Side::P1, &catalog);
+        for view in [&fresh_view, &trailing_view] {
+            for difficulty in ALL_DIFFICULTIES {
+                let res = choose_action(view, &catalog, fast_config(difficulty, 97)).expect("act");
+                assert_ne!(
+                    res.best_action,
+                    PlayerAction::Pass,
+                    "{difficulty:?} must never suicidal-pass in R2 (1, 2)"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn arena_games_contest_round_one_with_multiple_cards() {
+        let catalog = embedded_catalog();
+        let fast = |difficulty, seed| SearchConfig {
+            difficulty,
+            time_budget_ms: 15,
+            samples: 2,
+            seed: Some(seed),
+        };
+        let games = [
+            (
+                [Faction::NorthernRealms, Faction::Nilfgaard],
+                [fast(AiDifficulty::Adept, 11), fast(AiDifficulty::Adept, 13)],
+                211_u32,
+            ),
+            (
+                [Faction::Monsters, Faction::NorthernRealms],
+                [
+                    fast(AiDifficulty::Novice, 17),
+                    fast(AiDifficulty::Veteran, 19),
+                ],
+                307_u32,
+            ),
+        ];
+
+        let mut totals = [0u32; 2];
+        for (factions, configs, seed) in games {
+            let decks = [
+                build_default_faction_deck(&catalog, factions[0]),
+                build_default_faction_deck(&catalog, factions[1]),
+            ];
+            let trace = crate::arena::play_single_game_traced(&catalog, decks, configs, seed, 260)
+                .expect("arena game");
+            assert!(
+                trace.summary.plies < 260,
+                "game must finish within the ply cap"
+            );
+            assert!(
+                trace.summary.rounds_played >= 2,
+                "a match spans >= 2 rounds"
+            );
+            totals[0] += trace.round1_cards_played[0];
+            totals[1] += trace.round1_cards_played[1];
+        }
+        let games_played = games.len() as f64;
+        for (idx, &total) in totals.iter().enumerate() {
+            let avg = f64::from(total) / games_played;
+            assert!(
+                avg >= 2.0,
+                "side {idx} averaged only {avg:.1} R1 card plays (no instant R1 passing allowed)"
+            );
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // W7-C1 unit tests: Coach What-If branching, Bayesian belief inference, & `--arena` CLI.
+    // ---------------------------------------------------------------------------------------
+
+    #[test]
+    fn coach_what_if_branch_override_and_error_guards() {
+        let catalog = embedded_catalog();
+        let decks = [
+            build_default_faction_deck(&catalog, Faction::NorthernRealms),
+            build_default_faction_deck(&catalog, Faction::Nilfgaard),
+        ];
+        let record = ReplayRecord::new(147, decks, ReplayMetadata::default());
+        let mut recorder = ReplayRecorder::new(record, &catalog).expect("recorder");
+
+        // Record 8 legal plies covering mulligans + early game turns.
+        for _ in 0..8u32 {
+            if matches!(recorder.state().phase, MatchPhase::Finished(_)) {
+                break;
+            }
+            let actor = recorder.state().current_actor();
+            let view = recorder.state().bot_view(actor, &catalog);
+            let act = view.legal_actions[0];
+            recorder.apply_action(act, &catalog).expect("record step");
+        }
+        let finished = recorder.into_record();
+        assert!(finished.steps.len() >= 4);
+
+        // Locate a ply with >= 2 legal actions so we can branch with an alternative action.
+        let mut chosen_ply = None;
+        let mut alt_action = None;
+        for step in &finished.steps {
+            let pre_branch =
+                build_coach_what_if_state(&finished, step.ply, None, &catalog).expect("pre-state");
+            assert_eq!(pre_branch.ply, step.ply);
+            assert_eq!(pre_branch.actor, step.actor);
+            assert_eq!(pre_branch.applied_action, None);
+            assert_eq!(pre_branch.branch_state.ply, step.ply);
+            let legal = pre_branch.branch_state.legal_actions(&catalog);
+            if let Some(&other) = legal.iter().find(|&&a| a != step.action) {
+                chosen_ply = Some(step.ply);
+                alt_action = Some(other);
+                break;
+            }
+        }
+
+        let target_ply = chosen_ply.expect("replay must contain a multi-choice decision");
+        let override_act = alt_action.expect("alternative legal action");
+
+        // Apply the alternative (e.g., Coach recommended) move and verify playable continuation.
+        let mut branch =
+            build_coach_what_if_state(&finished, target_ply, Some(override_act), &catalog)
+                .expect("override branch must succeed");
+        assert_eq!(branch.ply, target_ply);
+        assert_eq!(branch.actor, finished.steps[target_ply as usize].actor);
+        assert_eq!(branch.applied_action, Some(override_act));
+        assert_eq!(branch.branch_state.ply, target_ply + 1);
+        branch
+            .branch_state
+            .validate(&catalog)
+            .expect("branched state must be rule-valid");
+
+        // Round-trip serde serialization check for WhatIfBranch.
+        let encoded = serde_json::to_string(&branch).expect("serialize WhatIfBranch");
+        let decoded: WhatIfBranch =
+            serde_json::from_str(&encoded).expect("deserialize WhatIfBranch");
+        assert_eq!(decoded, branch);
+
+        // Continue playing 2 more legal actions on the branched timeline.
+        for _ in 0..2 {
+            if matches!(branch.branch_state.phase, MatchPhase::Finished(_)) {
+                break;
+            }
+            let legal = branch.branch_state.legal_actions(&catalog);
+            assert!(!legal.is_empty());
+            branch
+                .branch_state
+                .apply_action(legal[0], &catalog)
+                .expect("continue branched timeline");
+        }
+
+        // Illegal override action must be rejected as ReplayError::Match(_).
+        let illegal = PlayerAction::PlayCard {
+            hand_index: 999,
+            row: Some(CombatRow::Close),
+        };
+        let err = build_coach_what_if_state(&finished, target_ply, Some(illegal), &catalog)
+            .expect_err("illegal override action must fail");
+        assert!(matches!(err, gwt_core::ReplayError::Match(_)));
+
+        // Out-of-bounds ply must be rejected as ReplayError::PlyOutOfRange(_).
+        let oob_ply = finished.steps.len() as u32;
+        let oob_err = build_coach_what_if_state(&finished, oob_ply, None, &catalog)
+            .expect_err("out-of-range ply must fail");
+        assert!(matches!(oob_err, gwt_core::ReplayError::PlyOutOfRange(_)));
+    }
+
+    #[test]
+    fn belief_bayesian_weights_respond_to_tight_bond_muster_and_tactics() {
+        let catalog = embedded_catalog();
+        let nr_leader = card_id(&catalog, "foltest_lord_commander_of_the_north");
+        let mo_leader = card_id(&catalog, "eredin_commander_of_the_red_riders");
+
+        // 1. TightBond + Spy tactical inference (P1 observes P2 = Northern Realms).
+        let base_nr = MatchState::new_sandbox(
+            &catalog,
+            [Faction::Monsters, Faction::NorthernRealms],
+            [mo_leader, nr_leader],
+            Side::P1,
+            201,
+        )
+        .expect("sandbox");
+        let base_nr_view = base_nr.bot_view(Side::P1, &catalog);
+        let base_nr_profile =
+            crate::belief::OpponentBeliefProfile::from_bot_view(&base_nr_view, &catalog);
+
+        let bsc_def = catalog
+            .get(card_id(&catalog, "blue_stripes_commando"))
+            .expect("bsc");
+        let decoy_def = catalog.get(card_id(&catalog, "decoy")).expect("decoy");
+        let medic_def = catalog
+            .get(card_id(&catalog, "dun_banner_medic"))
+            .expect("medic");
+
+        let mut observed_nr = base_nr.clone();
+        // P2 played one Blue Stripes Commando on board + one Spy onto P1's board.
+        push_board(
+            &mut observed_nr,
+            &catalog,
+            Side::P2,
+            CombatRow::Close,
+            &["blue_stripes_commando"],
+        );
+        push_board(
+            &mut observed_nr,
+            &catalog,
+            Side::P1,
+            CombatRow::Close,
+            &["prince_stennis", "sigismund_dijkstra"],
+        );
+        let obs_nr_view = observed_nr.bot_view(Side::P1, &catalog);
+        let obs_nr_profile =
+            crate::belief::OpponentBeliefProfile::from_bot_view(&obs_nr_view, &catalog);
+
+        assert!(
+            crate::belief::card_sampling_weight(bsc_def, &obs_nr_profile)
+                > crate::belief::card_sampling_weight(bsc_def, &base_nr_profile),
+            "seeing one TightBond card must raise Bayesian weight of remaining copies"
+        );
+        assert!(
+            crate::belief::card_sampling_weight(decoy_def, &obs_nr_profile)
+                > crate::belief::card_sampling_weight(decoy_def, &base_nr_profile),
+            "seeing opponent spies must raise Bayesian weight of Decoy"
+        );
+        assert!(
+            crate::belief::card_sampling_weight(medic_def, &obs_nr_profile)
+                > crate::belief::card_sampling_weight(medic_def, &base_nr_profile),
+            "seeing opponent spies must raise Bayesian weight of Medic"
+        );
+
+        // 2. Muster + Heavy Close tactical inference (P1 observes P2 = Monsters).
+        let base_mo = MatchState::new_sandbox(
+            &catalog,
+            [Faction::NorthernRealms, Faction::Monsters],
+            [nr_leader, mo_leader],
+            Side::P1,
+            202,
+        )
+        .expect("sandbox");
+        let base_mo_view = base_mo.bot_view(Side::P1, &catalog);
+        let base_mo_profile =
+            crate::belief::OpponentBeliefProfile::from_bot_view(&base_mo_view, &catalog);
+
+        let weavess_def = catalog
+            .get(card_id(&catalog, "crone_weavess"))
+            .expect("weavess");
+        let horn_def = catalog
+            .get(card_id(&catalog, "commanders_horn"))
+            .expect("horn");
+        let clear_def = catalog
+            .get(card_id(&catalog, "clear_weather"))
+            .expect("clear");
+        let frost_def = catalog
+            .get(card_id(&catalog, "biting_frost"))
+            .expect("frost");
+
+        let mut observed_mo = base_mo.clone();
+        // P2 has Crone: Brewess + heavy Close combat units (Fiend, Werewolf, Griffin).
+        push_board(
+            &mut observed_mo,
+            &catalog,
+            Side::P2,
+            CombatRow::Close,
+            &["crone_brewess", "fiend", "werewolf", "griffin"],
+        );
+        let obs_mo_view = observed_mo.bot_view(Side::P1, &catalog);
+        let obs_mo_profile =
+            crate::belief::OpponentBeliefProfile::from_bot_view(&obs_mo_view, &catalog);
+
+        assert!(obs_mo_profile.heavy_close());
+        assert!(
+            crate::belief::card_sampling_weight(weavess_def, &obs_mo_profile)
+                > crate::belief::card_sampling_weight(weavess_def, &base_mo_profile),
+            "seeing Crone: Brewess must raise Bayesian weight of Crone: Weavess"
+        );
+        assert!(
+            crate::belief::card_sampling_weight(horn_def, &obs_mo_profile)
+                > crate::belief::card_sampling_weight(horn_def, &base_mo_profile),
+            "heavy Close stack must raise Bayesian weight of Commander's Horn"
+        );
+        assert!(
+            crate::belief::card_sampling_weight(clear_def, &obs_mo_profile)
+                > crate::belief::card_sampling_weight(clear_def, &base_mo_profile),
+            "heavy Close stack must raise Bayesian weight of Clear Weather"
+        );
+        assert!(
+            crate::belief::card_sampling_weight(frost_def, &obs_mo_profile)
+                < crate::belief::card_sampling_weight(frost_def, &base_mo_profile),
+            "heavy Close stack must lower Bayesian weight of self-harming Biting Frost"
+        );
+    }
+
+    #[test]
+    fn belief_sampling_is_strictly_zero_leak() {
+        let catalog = embedded_catalog();
+        let decks = [
+            build_default_faction_deck(&catalog, Faction::NorthernRealms),
+            build_default_faction_deck(&catalog, Faction::Monsters),
+        ];
+        let state = MatchState::new(&catalog, decks, 313).expect("valid match");
+
+        // Mutate every hidden opponent zone + authoritative RNG without touching any public zone.
+        let mut mutated = state.clone();
+        let alt_card = card_id(&catalog, "fiend");
+        for card in &mut mutated.player_mut(Side::P2).hand {
+            card.def_id = alt_card;
+        }
+        mutated.player_mut(Side::P2).deck.reverse();
+        for _ in 0..32 {
+            let _ = mutated.rng.next_u32();
+        }
+
+        let view_a = state.bot_view(Side::P1, &catalog);
+        let view_b = mutated.bot_view(Side::P1, &catalog);
+        assert_eq!(view_a, view_b);
+
+        let prof_a = crate::belief::OpponentBeliefProfile::from_bot_view(&view_a, &catalog);
+        let prof_b = crate::belief::OpponentBeliefProfile::from_bot_view(&view_b, &catalog);
+        assert_eq!(prof_a, prof_b);
+
+        let seed_a = crate::belief::public_view_seed(&view_a);
+        let seed_b = crate::belief::public_view_seed(&view_b);
+        assert_eq!(seed_a, seed_b);
+
+        let det_a = crate::belief::sample_determinization(&view_a, &catalog, seed_a);
+        let det_b = crate::belief::sample_determinization(&view_b, &catalog, seed_b);
+        assert_eq!(det_a, det_b);
+    }
+
+    #[test]
+    fn arena_cli_parsing_and_end_to_end_execution() {
+        use crate::arena::{
+            ArenaCliConfig, EngineCliCommand, execute_arena_cli, parse_engine_cli_args,
+        };
+        use crate::meta_stats::ArenaReport;
+
+        // Backward-compatible flags.
+        assert_eq!(
+            parse_engine_cli_args(&[]).expect("empty"),
+            EngineCliCommand::GwiStdio
+        );
+        assert_eq!(
+            parse_engine_cli_args(&["-V"]).expect("-V"),
+            EngineCliCommand::Version
+        );
+        assert_eq!(
+            parse_engine_cli_args(&["--version"]).expect("--version"),
+            EngineCliCommand::Version
+        );
+        assert_eq!(
+            parse_engine_cli_args(&["-h"]).expect("-h"),
+            EngineCliCommand::Help
+        );
+        assert_eq!(
+            parse_engine_cli_args(&["--help"]).expect("--help"),
+            EngineCliCommand::Help
+        );
+        assert_eq!(
+            parse_engine_cli_args(&["--arena", "--help"]).expect("--arena --help"),
+            EngineCliCommand::Help
+        );
+
+        // Arena defaults: 4 games, NR vs NG, Adept vs Adept, seed 42, table output.
+        assert_eq!(
+            parse_engine_cli_args(&["--arena"]).expect("defaults"),
+            EngineCliCommand::Arena(ArenaCliConfig::default())
+        );
+
+        // Full custom arena arguments (both split and inline `=` forms).
+        let parsed = parse_engine_cli_args(&[
+            "--arena",
+            "--games",
+            "2",
+            "--p1",
+            "SK",
+            "--p2=MO",
+            "--diff-p1",
+            "Novice",
+            "--diff-p2=Veteran",
+            "--seed",
+            "77",
+            "--json",
+        ])
+        .expect("custom arena args");
+        assert_eq!(
+            parsed,
+            EngineCliCommand::Arena(ArenaCliConfig {
+                games: 2,
+                p1_faction: Faction::Skellige,
+                p2_faction: Faction::Monsters,
+                p1_difficulty: AiDifficulty::Novice,
+                p2_difficulty: AiDifficulty::Veteran,
+                seed: 77,
+                json: true,
+            })
+        );
+
+        // Invalid invocations must fail cleanly.
+        assert!(parse_engine_cli_args(&["--games", "2"]).is_err());
+        assert!(parse_engine_cli_args(&["--arena", "--games", "0"]).is_err());
+        assert!(parse_engine_cli_args(&["--arena", "--p1", "NE"]).is_err());
+        assert!(parse_engine_cli_args(&["--arena", "--diff-p2", "Grandmaster"]).is_err());
+        assert!(parse_engine_cli_args(&["--arena", "--seed"]).is_err());
+        assert!(parse_engine_cli_args(&["--arena", "--bogus"]).is_err());
+        assert!(parse_engine_cli_args(&["--bogus"]).is_err());
+
+        // End-to-end execution: table mode + JSON mode (deterministic 1-game Novice batch).
+        let table_cfg = ArenaCliConfig {
+            games: 1,
+            p1_faction: Faction::NorthernRealms,
+            p2_faction: Faction::Nilfgaard,
+            p1_difficulty: AiDifficulty::Novice,
+            p2_difficulty: AiDifficulty::Novice,
+            seed: 55,
+            json: false,
+        };
+        let table_out = execute_arena_cli(&table_cfg).expect("table arena run");
+        assert!(table_out.contains("GWT Self-Play Arena"));
+        assert!(table_out.contains("NR"));
+        assert!(table_out.contains("NG"));
+        assert!(table_out.contains("Win Rate"));
+        assert!(table_out.contains("Avg CA"));
+        assert!(table_out.contains("Avg Plies"));
+
+        let json_cfg = ArenaCliConfig {
+            json: true,
+            ..table_cfg
+        };
+        let json_out_a = execute_arena_cli(&json_cfg).expect("json arena run A");
+        let json_out_b = execute_arena_cli(&json_cfg).expect("json arena run B");
+        assert_eq!(json_out_a, json_out_b, "arena runs must be deterministic");
+
+        let report: ArenaReport =
+            serde_json::from_str(&json_out_a).expect("valid ArenaReport JSON");
+        assert_eq!(report.games_played, 1);
+        assert_eq!(report.p1_wins + report.p2_wins + report.draws, 1);
+        assert!(report.avg_plies.is_finite() && report.avg_plies > 0.0);
+        assert!(report.avg_final_ca_p1.is_finite());
     }
 }

@@ -2,6 +2,29 @@
 
 Notable changes to Witcher 3 Gwent TUI are documented here.
 
+## [1.2.0] - 2026-12-26
+
+### Added
+
+- **8-slot named Free Mode deck builder & preset cloning**: Expanded custom Free Mode decks to 8 named slots per profile (with backward-compatible save loading), official preset cloning into editable slots, card sorting/ability filtering, and tactical curve / muster brick-risk analytics (`DeckAnalytics`).
+- **Portable `gwd1:` deck share codes**: Added deterministic deck import/export codes (`gwd1:` prefix) with clipboard copy support via OSC 52.
+- **Tavern Draft Arena**: Added a replayable draft mode featuring 26 rounds of 3-pick drafting, a 5-win / 3-loss run structure, medals, and resumable run persistence.
+- **Tavern Gauntlet**: Added an endless win-streak challenge mode with persistent progress tracking and escalating NPC runs.
+- **Expanded puzzle suite (24 official puzzles)**: Added 6 high-difficulty *Blood and Wine* themed puzzles (`p19`–`p24`, tier distribution `[4/6/7/7]`) with synchronized 4-locale entries and updated data validation.
+- **Self-play benchmark CLI (`gwt-engine --arena`)**: Added deterministic headless self-play benchmarking (`--games`, `--p1`, `--p2`, `--diff-p1`, `--diff-p2`, `--seed`, and `--json` for `ArenaReport` JSON output).
+- **Coach What-If branch play**: Added branch hand-off from post-match Coach review so players can take over and play out alternative lines directly.
+- **AI vs AI Spectator mode**: Added watch-only matches between AI opponents inside the game client.
+- **Tavern Banter (32 named NPCs, 4 locales)**: Added `assets/data/banter.v1.json` with 32 canonical named character opening/win/loss lines synchronized across `zh-CN`, `zh-TW`, `en`, and `ja` (1,010 i18n keys × 4 locales).
+- **Miraculous Guide quick card lookup**: Added direct jump navigation from missing cards to their corresponding NPC/shop source.
+- **Tournament bracket view & 22-settlement Continent map**: Added visual bracket display for both 4-round tournaments and settlement selection across all 22 settlements on the Continent map.
+- **Batch skin conversion & map cleanup**: Extended `tools/img2px.py` with `--batch` directory conversion (writing `source: adapted-local` assets into `assets_override/`) and `--map-clean` light-margin cropping / noise cleanup for custom map overrides.
+
+### Changed
+
+- **AI macro-strategy, R1 anti-forfeit reshaping & Bayesian inference**: Reworked AI macro-strategy and Pass valuation to prevent premature R1 forfeits and instant-pass regressions, and upgraded Master-level opponent inference with Bayesian tracking over masked `BotView` information only.
+- **Battlefield entity card art & strong event feedback**: Rendered the six-row battlefield and raised hand as full pixel-portrait card faces across all terminal breakpoints, with animated feedback for game events and round-result settlement banners.
+- **Mulligan popup & click fixes**: Fixed Mulligan card-exchange modal and bottom-hand click handling, and added portrait rendering with inspector linkage in the Mulligan overlay.
+
 ## [1.1.0] - 2026-12-25
 
 ### Added

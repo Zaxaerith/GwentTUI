@@ -6,7 +6,9 @@
 //! - Strictly isolated behind `&BotView` via `belief::sample_determinization`.
 //! - Isomorphic action folding (identical card copies in hand / board / graveyard share one branch).
 //! - Explicit `Pass` nodes evaluated alongside card plays in the same cross-round value scale.
-//! - PUCT selection with domain priors + heuristic macro rollouts.
+//! - PUCT selection with domain priors + heuristic macro rollouts that always finish the round.
+//! - Per-difficulty `Pass` verdict guard aligned with `gwent-legacy` Easy / Normal pacing
+//!   (R1 anti-tanking, spy-first, Dry Pass, hopeless-deficit concession).
 //! - Real-time `AtomicBool` cancellation + 4 difficulty budgets (`Novice` -> `Master`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,15 +16,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use gwt_core::{
-    BotView, CardCatalog, CardDefId, CombatRow, MatchPhase, MatchState, Mulberry32, NpcDifficulty,
-    PlayerAction, Side, VisiblePendingEffect,
+    BotView, CardCatalog, CardDef, CardDefId, CombatRow, Faction, MatchPhase, MatchState,
+    Mulberry32, NpcDifficulty, PlayerAction, Side, VisiblePendingEffect, WeatherKind,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::belief::{fold_seed_u32, public_view_seed, sample_determinization};
 use crate::eval::{
-    action_heuristic_score, evaluate_match_state, evaluate_position, mulligan_swap_scores,
-    wins_current_round_score,
+    action_heuristic_score, action_heuristic_score_with_summary, evaluate_match_state,
+    evaluate_position, mulligan_swap_scores, wins_current_round_score,
 };
 
 /// Four AI difficulty tiers aligned with the 72 Continent NPCs (`docs/07 §1`).
@@ -76,12 +78,15 @@ impl AiDifficulty {
         }
     }
 
+    /// Maximum rollout plies. Every rollout additionally stops as soon as the current round
+    /// resolves, so Veteran / Master budgets are long enough to always play the current round
+    /// to completion (no half-round truncated leaf values).
     const fn rollout_plies(self) -> usize {
         match self {
-            Self::Novice => 4,
-            Self::Adept => 8,
-            Self::Veteran => 12,
-            Self::Master => 18,
+            Self::Novice => 6,
+            Self::Adept => 12,
+            Self::Veteran => 32,
+            Self::Master => 72,
         }
     }
 
@@ -344,8 +349,9 @@ pub fn choose_action_cancellable(
         }
     }
 
-    // Apply hard survival / macro sanity guard on final candidate values (e.g., R2 (1, 2) no suicide pass).
-    apply_macro_guards(view, &mut stats);
+    // Apply hard survival / macro sanity guards plus the per-difficulty Pass verdict
+    // (R1 anti-tanking, spy-first, Dry Pass, hopeless-deficit concession).
+    apply_macro_guards(view, catalog, config.difficulty, &mut stats);
 
     // Rank candidates by descending (win_prob, visits, expected_ca).
     let mut candidates: Vec<PvCandidate> = stats
@@ -362,12 +368,14 @@ pub fn choose_action_cancellable(
     candidates.sort_by(|a, b| {
         b.win_prob
             .total_cmp(&a.win_prob)
+            // On exact ties a real play always ranks ahead of `Pass`.
+            .then_with(|| (a.action == PlayerAction::Pass).cmp(&(b.action == PlayerAction::Pass)))
             .then_with(|| b.visits.cmp(&a.visits))
             .then_with(|| b.expected_ca.total_cmp(&a.expected_ca))
     });
 
     // Novice difficulty adds slight deterministic temperature sampling among reasonable top moves
-    // while strictly forbidding suicidal Pass in survival quadrants.
+    // (never randomly drawing `Pass`; see `pick_novice_candidate`).
     let selected = if config.difficulty == AiDifficulty::Novice && candidates.len() > 1 {
         pick_novice_candidate(&candidates, base_seed)
     } else {
@@ -564,8 +572,9 @@ fn run_macro_rollout(
         if matches!(state.phase, MatchPhase::Finished(_)) {
             break;
         }
-        // Stop rollout cleanly once a round transition completes if we already evaluated enough depth.
-        if state.round > start_round && nodes >= 6 && state.pending_stack.is_empty() {
+        // Stop exactly once the current round has resolved: the leaf is then evaluated on the
+        // settled gem state of the next round instead of a distorted half-played round.
+        if state.round > start_round && state.pending_stack.is_empty() {
             break;
         }
 
@@ -608,6 +617,7 @@ fn pick_rollout_action(
     let mut second_score = f64::NEG_INFINITY;
 
     let me_hand = &state.player(actor).hand;
+    let summary = state.scores(catalog);
     for &action in legal {
         if let PlayerAction::PlayCard { hand_index, row } = action
             && let Some(inst) = me_hand.get(hand_index)
@@ -616,7 +626,8 @@ fn pick_rollout_action(
             continue;
         }
 
-        let mut score = action_heuristic_score(state, actor, action, catalog);
+        let mut score =
+            action_heuristic_score_with_summary(state, actor, action, catalog, &summary);
         // Tiny deterministic jitter breaks exact ties cleanly without ruining policy quality.
         let jitter = f64::from(rng.next_u32_bound(100)) * 0.015;
         score += jitter;
@@ -640,7 +651,342 @@ fn pick_rollout_action(
     }
 }
 
-fn apply_macro_guards(view: &BotView, stats: &mut [RootStat]) {
+/// Per-difficulty rule verdict on the root `Pass` candidate (`gwent-legacy` Easy / Normal pacing).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PassVerdict {
+    /// Passing now is a strategic blunder (R1 tanking, unplayed spy, cheap catch-up skipped).
+    Forbidden,
+    /// No hard rule applies; the search value decides.
+    Neutral,
+    /// Passing now is the textbook move (locked win, Dry Pass, hopeless deficit, saving units).
+    Recommended,
+}
+
+/// Public, zero-leak facts about the current decision distilled from `BotView`.
+struct PassFacts {
+    gems_me: u8,
+    gems_opp: u8,
+    opp_passed: bool,
+    my_total: i32,
+    opp_total: i32,
+    score_diff: i32,
+    me_wins_now: bool,
+    /// Points needed on top of `score_diff` to win the round (0 for a Nilfgaard tie-break).
+    needed: i32,
+    my_hand_len: usize,
+    opp_hand_len: usize,
+    units_in_hand: usize,
+    committed: usize,
+    has_spy_play: bool,
+    has_decoy_spy: bool,
+    has_avenger: bool,
+    has_comeback: bool,
+    has_unit_play: bool,
+    has_non_pass: bool,
+    /// Greedy board points per playable hand card, sorted descending (catch-up estimate).
+    potentials: Vec<i32>,
+}
+
+impl PassFacts {
+    fn from_view(view: &BotView, catalog: &CardCatalog) -> Self {
+        let me = view.side;
+        let opp = me.opponent();
+        let my_total = view.totals[me.index()] as i32;
+        let opp_total = view.totals[opp.index()] as i32;
+        let faction_me = view.factions[me.index()];
+        let faction_opp = view.factions[opp.index()];
+        let me_wins_now = wins_current_round_score(my_total, opp_total, faction_me, faction_opp);
+        let needed = if faction_me == Faction::Nilfgaard && faction_opp != Faction::Nilfgaard {
+            0
+        } else {
+            1
+        };
+
+        let hand_defs: Vec<&CardDef> = view
+            .my_hand
+            .iter()
+            .filter_map(|c| catalog.get(c.def_id))
+            .collect();
+        let units_in_hand = hand_defs.iter().filter(|d| d.is_unit()).count();
+        let has_avenger = hand_defs.iter().any(|d| d.avenger_token().is_some());
+        let has_decoy = hand_defs.iter().any(|d| d.is_decoy());
+
+        let leader = &view.leaders[me.index()];
+        let leader_comeback = leader.available_now
+            && (leader.ability.horn_row().is_some()
+                || leader.ability.scorch_row().is_some()
+                || leader.ability.fixed_deck_weather().is_some());
+        let has_comeback = leader_comeback
+            || hand_defs.iter().any(|d| {
+                d.has_scorch_global()
+                    || d.scorch_row().is_some()
+                    || d.has_row_horn()
+                    || d.has_unit_horn()
+                    || d.weather_kind().is_some_and(|wk| wk != WeatherKind::Clear)
+            });
+
+        // Cards committed this round: own non-spy units + own spies on the opponent's rows.
+        let mut committed = 0usize;
+        let mut has_decoy_target_spy = false;
+        for row in &view.rows[me.index()] {
+            for vc in &row.cards {
+                let is_spy = catalog.get(vc.def_id).is_some_and(CardDef::has_spy);
+                if is_spy {
+                    if catalog.get(vc.def_id).is_some_and(CardDef::is_decoy_target) {
+                        has_decoy_target_spy = true;
+                    }
+                } else {
+                    committed += 1;
+                }
+            }
+        }
+        for row in &view.rows[opp.index()] {
+            committed += row
+                .cards
+                .iter()
+                .filter(|vc| catalog.get(vc.def_id).is_some_and(CardDef::has_spy))
+                .count();
+        }
+
+        let mut has_spy_play = false;
+        let mut has_unit_play = false;
+        let mut has_non_pass = false;
+        for action in &view.legal_actions {
+            match *action {
+                PlayerAction::Pass => {}
+                PlayerAction::PlayCard { hand_index, .. } => {
+                    has_non_pass = true;
+                    if let Some(def) = view
+                        .my_hand
+                        .get(hand_index)
+                        .and_then(|c| catalog.get(c.def_id))
+                        && def.is_unit()
+                    {
+                        has_unit_play = true;
+                        if def.has_spy() && view.my_deck_len > 0 {
+                            has_spy_play = true;
+                        }
+                    }
+                }
+                _ => has_non_pass = true,
+            }
+        }
+
+        // Catch-up potential per card (horn = best own non-hero row, weathered rows = 1).
+        let best_horn_row: i32 = view.rows[me.index()]
+            .iter()
+            .filter(|r| r.slot.is_none())
+            .map(|r| {
+                r.cards
+                    .iter()
+                    .filter(|c| !c.is_hero && !c.is_decoy)
+                    .map(|c| i32::from(c.effective_strength))
+                    .sum::<i32>()
+            })
+            .max()
+            .unwrap_or(0);
+        let mut potentials: Vec<i32> = hand_defs
+            .iter()
+            .filter_map(|d| {
+                if d.has_row_horn() {
+                    return Some(best_horn_row);
+                }
+                if !d.is_unit() || d.has_spy() {
+                    return None;
+                }
+                let all_weathered = !d.is_hero
+                    && !d.rows.is_empty()
+                    && d.rows
+                        .iter()
+                        .all(|r| view.rows[me.index()][r.index()].weathered);
+                let mut val = if all_weathered {
+                    1
+                } else {
+                    i32::from(d.base_strength)
+                };
+                if d.muster_group().is_some() {
+                    for (&def_id, &count) in &view.my_deck_counts {
+                        if let Some(pulled) = catalog.get(def_id)
+                            && pulled.is_muster_pulled_by(d)
+                        {
+                            val += i32::from(pulled.base_strength) * i32::from(count);
+                        }
+                    }
+                }
+                Some(val)
+            })
+            .filter(|&v| v > 0)
+            .collect();
+        potentials.sort_unstable_by(|a, b| b.cmp(a));
+
+        Self {
+            gems_me: view.gems[me.index()],
+            gems_opp: view.gems[opp.index()],
+            opp_passed: view.passed[opp.index()],
+            my_total,
+            opp_total,
+            score_diff: my_total - opp_total,
+            me_wins_now,
+            needed,
+            my_hand_len: view.my_hand.len(),
+            opp_hand_len: view.opp_hand_count,
+            units_in_hand,
+            committed,
+            has_spy_play,
+            has_decoy_spy: has_decoy && has_decoy_target_spy,
+            has_avenger,
+            has_comeback,
+            has_unit_play,
+            has_non_pass,
+            potentials,
+        }
+    }
+
+    /// Minimum number of hand cards (greedy, strongest first) needed to win the round.
+    fn cards_needed_to_win(&self) -> Option<usize> {
+        let mut diff = self.score_diff;
+        if diff >= self.needed {
+            return Some(0);
+        }
+        for (idx, &p) in self.potentials.iter().enumerate() {
+            diff += p;
+            if diff >= self.needed {
+                return Some(idx + 1);
+            }
+        }
+        None
+    }
+
+    fn total_potential(&self) -> i32 {
+        self.potentials.iter().sum()
+    }
+}
+
+/// Rule verdict on `Pass` for `difficulty` (only meaningful when no pending choice is open).
+fn pass_verdict(view: &BotView, catalog: &CardCatalog, difficulty: AiDifficulty) -> PassVerdict {
+    if view.pending.is_some() || !view.legal_actions.contains(&PlayerAction::Pass) {
+        return PassVerdict::Neutral;
+    }
+    let f = PassFacts::from_view(view, catalog);
+    if !f.has_non_pass {
+        return PassVerdict::Neutral;
+    }
+    match difficulty {
+        AiDifficulty::Novice => novice_pass_verdict(&f),
+        AiDifficulty::Adept | AiDifficulty::Veteran | AiDifficulty::Master => {
+            normal_pass_verdict(&f)
+        }
+    }
+}
+
+/// `gwent-legacy` Easy: fights every round with units; stops only once ahead after the opponent
+/// passed, when it can no longer catch up (and still has a life to spare), or when only
+/// specials remain while already ahead.
+fn novice_pass_verdict(f: &PassFacts) -> PassVerdict {
+    if f.opp_passed {
+        if f.me_wins_now {
+            return PassVerdict::Recommended;
+        }
+        if f.gems_me > 1 && f.score_diff + f.total_potential() < f.needed {
+            return PassVerdict::Recommended;
+        }
+        return PassVerdict::Forbidden;
+    }
+    if f.units_in_hand == 0 || !f.has_unit_play {
+        return if f.score_diff > 0 && f.gems_me > 1 {
+            PassVerdict::Recommended
+        } else {
+            PassVerdict::Neutral
+        };
+    }
+    PassVerdict::Forbidden
+}
+
+/// `gwent-legacy` Normal pacing for Adept / Veteran / Master.
+fn normal_pass_verdict(f: &PassFacts) -> PassVerdict {
+    if f.opp_passed {
+        if f.me_wins_now {
+            return PassVerdict::Recommended;
+        }
+        if f.gems_me == 1 {
+            return PassVerdict::Forbidden;
+        }
+        let need = f.cards_needed_to_win();
+        return match (f.gems_me, f.gems_opp, need) {
+            // R2 match point: any affordable catch-up wins the match 2-0 outright.
+            (2, 1, Some(_)) => PassVerdict::Forbidden,
+            (_, _, Some(k)) if k <= 2 || (k <= 3 && f.my_hand_len >= k + 4) => {
+                PassVerdict::Forbidden
+            }
+            // Too expensive or impossible: keep the cards for the next rounds.
+            _ => PassVerdict::Recommended,
+        };
+    }
+
+    match (f.gems_me, f.gems_opp) {
+        (2, 2) => r1_open_pass_verdict(f),
+        (2, 1) => {
+            if f.has_spy_play || f.has_decoy_spy {
+                // Cash the spy (or recycle the enemy spy) before passing.
+                return PassVerdict::Forbidden;
+            }
+            if f.my_total == 0 && f.opp_total == 0 {
+                if f.has_avenger && f.has_unit_play {
+                    // Cow / Kambi first: its avenger token arrives for the decider.
+                    return PassVerdict::Forbidden;
+                }
+                // Classic Dry Pass: opponent must spend cards or concede the match.
+                return PassVerdict::Recommended;
+            }
+            PassVerdict::Neutral
+        }
+        // Survival rounds are guarded separately (never pass while not winning).
+        _ => PassVerdict::Neutral,
+    }
+}
+
+/// R1 `(2, 2)` with the opponent still playing.
+fn r1_open_pass_verdict(f: &PassFacts) -> PassVerdict {
+    if f.has_spy_play || f.has_decoy_spy {
+        return PassVerdict::Forbidden;
+    }
+    // Clear strategic passes.
+    if f.score_diff >= 26 && f.my_hand_len <= f.opp_hand_len {
+        return PassVerdict::Recommended;
+    }
+    if f.score_diff <= -28 && !f.has_comeback {
+        return PassVerdict::Recommended;
+    }
+    if f.units_in_hand <= 3 && f.committed >= 2 {
+        return PassVerdict::Recommended;
+    }
+    if !f.has_unit_play {
+        return PassVerdict::Neutral;
+    }
+    // Contest the round: enough units in a reachable score window, or not yet committed.
+    let engage = (f.units_in_hand >= 5 && (-28..=24).contains(&f.score_diff))
+        || f.committed < 2
+        || f.my_total < 14;
+    // Anti-tanking guard: near-full hand without a decisive lead or hopeless deficit.
+    let anti_tank = f.my_hand_len >= 7 && f.score_diff < 22 && f.score_diff > -28;
+    if engage || anti_tank {
+        PassVerdict::Forbidden
+    } else {
+        PassVerdict::Neutral
+    }
+}
+
+fn set_mean_wp(stat: &mut RootStat, wp: f64) {
+    stat.visits = stat.visits.max(1);
+    stat.wp_sum = wp.clamp(0.0, 1.0) * f64::from(stat.visits);
+}
+
+fn apply_macro_guards(
+    view: &BotView,
+    catalog: &CardCatalog,
+    difficulty: AiDifficulty,
+    stats: &mut [RootStat],
+) {
     let me = view.side;
     let opp = me.opponent();
     let gems_me = view.gems[me.index()];
@@ -654,7 +1000,8 @@ fn apply_macro_guards(view: &BotView, stats: &mut [RootStat]) {
     );
 
     let has_non_pass = stats.iter().any(|s| s.action != PlayerAction::Pass);
-    if !has_non_pass {
+    let has_pass = stats.iter().any(|s| s.action == PlayerAction::Pass);
+    if !has_non_pass || !has_pass {
         return;
     }
 
@@ -662,7 +1009,7 @@ fn apply_macro_guards(view: &BotView, stats: &mut [RootStat]) {
     if gems_me == 1 && !me_wins_now {
         for stat in stats.iter_mut() {
             if stat.action == PlayerAction::Pass {
-                stat.wp_sum = 0.001 * f64::from(stat.visits.max(1));
+                set_mean_wp(stat, 0.001);
             }
         }
     }
@@ -671,20 +1018,55 @@ fn apply_macro_guards(view: &BotView, stats: &mut [RootStat]) {
     if view.passed[opp.index()] && me_wins_now {
         for stat in stats.iter_mut() {
             if stat.action == PlayerAction::Pass {
-                stat.wp_sum = (stat.mean_wp().max(0.92)) * f64::from(stat.visits.max(1));
+                let wp = stat.mean_wp().max(0.92);
+                set_mean_wp(stat, wp);
             } else {
-                stat.wp_sum = (stat.mean_wp() * 0.72) * f64::from(stat.visits.max(1));
+                let wp = stat.mean_wp() * 0.72;
+                set_mean_wp(stat, wp);
             }
         }
     }
+
+    // Guard 3: per-difficulty Pass verdict (R1 anti-tanking, spy-first, Dry Pass, concession).
+    let best_other = stats
+        .iter()
+        .filter(|s| s.action != PlayerAction::Pass)
+        .map(RootStat::mean_wp)
+        .fold(0.0_f64, f64::max);
+    match pass_verdict(view, catalog, difficulty) {
+        PassVerdict::Forbidden => {
+            for stat in stats.iter_mut() {
+                if stat.action == PlayerAction::Pass {
+                    let wp = stat.mean_wp().min(best_other - 0.08).max(0.0);
+                    set_mean_wp(stat, wp);
+                }
+            }
+        }
+        PassVerdict::Recommended => {
+            for stat in stats.iter_mut() {
+                if stat.action == PlayerAction::Pass {
+                    let wp = stat.mean_wp().max((best_other + 0.04).min(0.999));
+                    set_mean_wp(stat, wp);
+                }
+            }
+        }
+        PassVerdict::Neutral => {}
+    }
 }
 
+/// Novice temperature sampling among reasonable top moves. Never randomly draws `Pass`:
+/// `Pass` is only returned when the guarded ranking already put it first (a legal,
+/// rule-approved pass); otherwise it is excluded from the random pool.
 fn pick_novice_candidate(candidates: &[PvCandidate], seed: u64) -> PvCandidate {
+    if candidates[0].action == PlayerAction::Pass {
+        return candidates[0].clone();
+    }
     let best_wp = candidates[0].win_prob;
     let pool: Vec<&PvCandidate> = candidates
         .iter()
+        .filter(|c| c.action != PlayerAction::Pass)
         .take(3)
-        .filter(|c| c.win_prob >= (best_wp - 0.14).max(0.05))
+        .filter(|c| c.win_prob >= (best_wp - 0.16).max(0.05))
         .collect();
     if pool.len() <= 1 {
         return candidates[0].clone();

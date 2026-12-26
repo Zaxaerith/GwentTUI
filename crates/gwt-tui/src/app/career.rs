@@ -78,13 +78,29 @@ impl CareerTab {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MissingSourceTarget {
+    Npc { region_idx: usize, npc_idx: usize },
+    Shop { region_idx: usize, offer_idx: usize },
+}
+
+#[derive(Debug, Clone)]
+pub struct MissingCardSource {
+    pub card_name: String,
+    pub source_label: String,
+    pub target: MissingSourceTarget,
+}
+
 #[derive(Debug, Default, Clone)]
 pub struct CareerHitMap {
     pub mode_pill: Option<HitRect>,
+    pub settlement_toggle_rect: Option<HitRect>,
     pub tab_rects: Vec<(HitRect, usize)>,
     pub map_pin_rects: Vec<(HitRect, usize)>,
     pub region_rects: Vec<(HitRect, usize)>,
     pub list_rects: Vec<(HitRect, usize)>,
+    pub guide_source_rects: Vec<(HitRect, usize)>,
+    pub tourney_round_rects: Vec<(HitRect, usize)>,
     pub button_rects: Vec<HitRect>,
     pub modal_buttons: Vec<HitRect>,
 }
@@ -113,6 +129,9 @@ pub struct CareerUiState {
     pub region_idx: usize,
     pub list_cursor: usize,
     pub list_scroll: usize,
+    pub guide_source_cursor: usize,
+    pub guide_source_scroll: usize,
+    pub show_settlements: bool,
     pub tournament_idx: usize,
     pub free_tourney_round: usize,
     pub focus_buttons: bool,
@@ -129,6 +148,129 @@ pub struct CareerUiState {
 impl CareerUiState {
     pub fn tab(&self) -> CareerTab {
         CareerTab::ALL[self.tab_idx % CareerTab::ALL.len()]
+    }
+
+    pub fn toggle_settlements(&mut self, locale: Locale) {
+        self.show_settlements = !self.show_settlements;
+        self.notice = Some(
+            if self.show_settlements {
+                pick4(
+                    locale,
+                    "地图已开启 22 聚落点位标注",
+                    "地圖已開啟 22 聚落點位標註",
+                    "Map: 22 settlement markers ON",
+                    "地図：22拠点マーカーを表示",
+                )
+            } else {
+                pick4(
+                    locale,
+                    "地图已隐藏 22 聚落点位标注",
+                    "地圖已隱藏 22 聚落點位標註",
+                    "Map: 22 settlement markers OFF",
+                    "地図：22拠点マーカーを非表示",
+                )
+            }
+            .to_owned(),
+        );
+    }
+
+    pub fn missing_sources_for_region(
+        region_idx: usize,
+        career: &CareerState,
+        data: &Data,
+        locale: Locale,
+    ) -> Vec<MissingCardSource> {
+        let Some(region) = data.world.regions.get(region_idx) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (npc_idx, npc) in region.npcs.iter().enumerate() {
+            if let Some(cid) = npc.guaranteed_drop
+                && let Some(def) = data.catalog.get(cid)
+                && career.inventory.count(cid) < def.max_copies
+            {
+                out.push(MissingCardSource {
+                    card_name: data.card_name(locale, def),
+                    source_label: format!("NPC: {}", data.tr(locale, &npc.name_key)),
+                    target: MissingSourceTarget::Npc {
+                        region_idx,
+                        npc_idx,
+                    },
+                });
+            }
+        }
+        let offers = data.world.shops_in_region(&region.id);
+        for (offer_idx, offer) in offers.iter().enumerate() {
+            let bought = career.purchased_offers.get(&offer.id).copied().unwrap_or(0);
+            let remaining_stock = offer.stock.saturating_sub(bought);
+            if remaining_stock > 0
+                && let Some(def) = data.catalog.get(offer.card_def_id)
+                && career.inventory.count(offer.card_def_id) < def.max_copies
+            {
+                out.push(MissingCardSource {
+                    card_name: data.card_name(locale, def),
+                    source_label: format!(
+                        "{}: {}Cr",
+                        pick4(locale, "商店", "商店", "Shop", "商店"),
+                        offer.price
+                    ),
+                    target: MissingSourceTarget::Shop {
+                        region_idx,
+                        offer_idx,
+                    },
+                });
+            }
+        }
+        out
+    }
+
+    pub fn jump_to_missing_source(&mut self, source: &MissingCardSource, locale: Locale) {
+        match source.target {
+            MissingSourceTarget::Npc {
+                region_idx,
+                npc_idx,
+            } => {
+                self.region_idx = region_idx;
+                self.tab_idx = 0; // WorldNpcs
+                self.list_cursor = npc_idx;
+                self.list_scroll = npc_idx.saturating_sub(2);
+                self.focus_buttons = false;
+                self.notice = Some(format!(
+                    "{}: {} ({})",
+                    pick4(
+                        locale,
+                        "已定位缺卡对手",
+                        "已定位缺卡對手",
+                        "Located NPC",
+                        "対戦相手へ移動"
+                    ),
+                    source.card_name,
+                    source.source_label
+                ));
+            }
+            MissingSourceTarget::Shop {
+                region_idx,
+                offer_idx,
+            } => {
+                self.region_idx = region_idx;
+                self.tab_idx = 1; // Shop
+                self.list_cursor = offer_idx;
+                self.list_scroll = offer_idx.saturating_sub(2);
+                self.focus_buttons = false;
+                self.notice = Some(format!(
+                    "{}: {} ({})",
+                    pick4(
+                        locale,
+                        "已定位商店卡牌",
+                        "已定位商店卡牌",
+                        "Located Shop",
+                        "商店へ移動"
+                    ),
+                    source.card_name,
+                    source.source_label
+                ));
+            }
+        }
     }
 
     pub fn handle_action(
@@ -168,10 +310,15 @@ impl CareerUiState {
             return None;
         }
         let cur_region = &data.world.regions[self.region_idx % region_count];
+        let guide_sources = if self.tab() == CareerTab::MiraculousGuide {
+            Self::missing_sources_for_region(self.region_idx % region_count, career, data, locale)
+        } else {
+            Vec::new()
+        };
         let item_count = match self.tab() {
             CareerTab::WorldNpcs => cur_region.npcs.len(),
             CareerTab::Shop => data.world.shops_in_region(&cur_region.id).len(),
-            CareerTab::MiraculousGuide => region_count,
+            CareerTab::MiraculousGuide => guide_sources.len(),
             CareerTab::Tournaments => data.world.tournaments.len(),
         };
 
@@ -208,6 +355,8 @@ impl CareerUiState {
                     self.region_idx = (self.region_idx + region_count - 1) % region_count;
                     self.list_cursor = 0;
                     self.list_scroll = 0;
+                    self.guide_source_cursor = 0;
+                    self.guide_source_scroll = 0;
                 }
             }
             InputAction::MoveRight => {
@@ -230,11 +379,19 @@ impl CareerUiState {
                     self.region_idx = (self.region_idx + 1) % region_count;
                     self.list_cursor = 0;
                     self.list_scroll = 0;
+                    self.guide_source_cursor = 0;
+                    self.guide_source_scroll = 0;
                 }
             }
             InputAction::MoveUp => {
                 if self.focus_buttons {
                     self.focus_buttons = false;
+                } else if self.tab() == CareerTab::MiraculousGuide {
+                    if !guide_sources.is_empty() {
+                        self.guide_source_cursor = (self.guide_source_cursor + guide_sources.len()
+                            - 1)
+                            % guide_sources.len();
+                    }
                 } else if item_count > 0 {
                     if self.tab() == CareerTab::Tournaments {
                         self.tournament_idx = (self.tournament_idx + item_count - 1) % item_count;
@@ -245,7 +402,15 @@ impl CareerUiState {
             }
             InputAction::MoveDown => {
                 if !self.focus_buttons {
-                    if self.tab() == CareerTab::Tournaments {
+                    if self.tab() == CareerTab::MiraculousGuide {
+                        if !guide_sources.is_empty()
+                            && self.guide_source_cursor + 1 < guide_sources.len()
+                        {
+                            self.guide_source_cursor += 1;
+                        } else {
+                            self.focus_buttons = true;
+                        }
+                    } else if self.tab() == CareerTab::Tournaments {
                         if self.tournament_idx + 1 < item_count {
                             self.tournament_idx += 1;
                         } else {
@@ -336,6 +501,20 @@ impl CareerUiState {
                 return;
             }
         }
+        for &(r, idx) in &self.hits.guide_source_rects {
+            if r.contains(pos) {
+                self.guide_source_cursor = idx;
+                self.focus_buttons = false;
+                return;
+            }
+        }
+        for &(r, idx) in &self.hits.tourney_round_rects {
+            if r.contains(pos) {
+                self.free_tourney_round = idx;
+                self.focus_buttons = false;
+                return;
+            }
+        }
         for &(r, idx) in &self.hits.list_rects {
             if r.contains(pos) {
                 if self.tab() == CareerTab::Tournaments {
@@ -371,6 +550,41 @@ impl CareerUiState {
         if self.hits.mode_pill.is_some_and(|r| r.contains(pos)) {
             return Some(CareerEvent::ToggleFreeMode);
         }
+        if self
+            .hits
+            .settlement_toggle_rect
+            .is_some_and(|r| r.contains(pos))
+        {
+            self.toggle_settlements(locale);
+            return None;
+        }
+        for &(r, idx) in &self.hits.guide_source_rects {
+            if r.contains(pos) {
+                self.guide_source_cursor = idx;
+                self.focus_buttons = false;
+                let sources = Self::missing_sources_for_region(
+                    self.region_idx % data.world.regions.len().max(1),
+                    career,
+                    data,
+                    locale,
+                );
+                if let Some(src) = sources.get(idx) {
+                    self.jump_to_missing_source(src, locale);
+                }
+                return None;
+            }
+        }
+        for &(r, round_idx) in &self.hits.tourney_round_rects {
+            if r.contains(pos) {
+                let already = self.free_tourney_round == round_idx;
+                self.free_tourney_round = round_idx;
+                self.focus_buttons = false;
+                if free_mode && already {
+                    return self.activate_primary(career, free_mode, data, locale);
+                }
+                return None;
+            }
+        }
         for &(r, idx) in &self.hits.tab_rects {
             if r.contains(pos) {
                 self.tab_idx = idx;
@@ -404,6 +618,14 @@ impl CareerUiState {
             .iter()
             .find_map(|&(r, idx)| r.contains(pos).then_some(idx))
         {
+            if self.tab() == CareerTab::MiraculousGuide {
+                self.region_idx = idx;
+                self.list_cursor = idx;
+                self.guide_source_cursor = 0;
+                self.guide_source_scroll = 0;
+                self.focus_buttons = false;
+                return None;
+            }
             let already_focused = !self.focus_buttons
                 && if self.tab() == CareerTab::Tournaments {
                     self.tournament_idx == idx
@@ -563,10 +785,16 @@ impl CareerUiState {
                 }
             }
             CareerTab::MiraculousGuide => {
-                self.region_idx = self.list_cursor % data.world.regions.len().max(1);
-                self.tab_idx = 0;
-                self.list_cursor = 0;
-                self.list_scroll = 0;
+                let r_idx = self.region_idx % data.world.regions.len().max(1);
+                let sources = Self::missing_sources_for_region(r_idx, career, data, locale);
+                if let Some(src) = sources.get(self.guide_source_cursor) {
+                    self.jump_to_missing_source(src, locale);
+                } else {
+                    self.region_idx = r_idx;
+                    self.tab_idx = 0;
+                    self.list_cursor = 0;
+                    self.list_scroll = 0;
+                }
                 None
             }
             CareerTab::Tournaments => {
@@ -786,11 +1014,19 @@ impl CareerUiState {
                 );
             }
             CareerTab::MiraculousGuide => {
-                self.render_guide_pane(frame, body[1], &guide, data, locale, theme);
+                self.render_guide_pane(frame, body[1], career, &guide, data, locale, theme);
             }
             CareerTab::Tournaments => {
                 self.render_tournaments_pane(
-                    frame, body[1], career, free_mode, data, locale, theme,
+                    frame,
+                    body[1],
+                    career,
+                    free_mode,
+                    data,
+                    sprites,
+                    locale,
+                    graphics_mode,
+                    theme,
                 );
             }
         }
@@ -1013,6 +1249,27 @@ impl CareerUiState {
             );
         }
 
+        // Optional Pass 0: 22-settlement subtle golden dots when `[V]` toggle is enabled
+        if self.show_settlements && drawn_map_rect.width >= 4 && drawn_map_rect.height >= 3 {
+            for (ri, reg) in data.world.regions.iter().enumerate() {
+                let is_cur = ri == self.region_idx;
+                let dot_style = if is_cur {
+                    Style::default()
+                        .fg(theme.hero_gold)
+                        .bg(theme.panel_bg)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(theme.border).bg(theme.board_mat)
+                };
+                for sett in &reg.settlements {
+                    if let Some(anc) = sett.anchor {
+                        let (sx, sy, _) = compute_map_pin_and_tag(drawn_map_rect, anc.x, anc.y, "");
+                        buf[(sx, sy)].set_symbol("·").set_style(dot_style);
+                    }
+                }
+            }
+        }
+
         // Paint 6 region anchor markers aligned 100% to drawn_map_rect.
         // Pass 1: base pins; Pass 2: selected / hovered pin + CJK-safe floating label on top.
         if drawn_map_rect.width >= 4 && drawn_map_rect.height >= 3 {
@@ -1082,18 +1339,56 @@ impl CareerUiState {
             if content_end.saturating_sub(cur_y) >= 8 {
                 let legend = pick4(
                     locale,
-                    "◎ 当前选中   ● 已解锁   × 未解锁",
-                    "◎ 當前選中   ● 已解鎖   × 未解鎖",
-                    "◎ Selected   ● Unlocked   × Locked",
-                    "◎ 選択中   ● 開放済   × 未開放",
+                    "◎选中 ●已开 ×未开",
+                    "◎選中 ●已開 ×未開",
+                    "◎Sel ●Open ×Lock",
+                    "◎選択 ●開 ×閉",
                 );
-                draw_centered_text(
-                    buf,
-                    reg_box,
+                let pill_txt = if self.show_settlements {
+                    pick4(
+                        locale,
+                        "[V]22聚落:开",
+                        "[V]22聚落:開",
+                        "[V]22Towns:ON",
+                        "[V]22拠点:ON",
+                    )
+                } else {
+                    pick4(
+                        locale,
+                        "[V]22聚落:关",
+                        "[V]22聚落:關",
+                        "[V]22Towns:OFF",
+                        "[V]22拠点:OFF",
+                    )
+                };
+                let pw = pill_txt.width() as u16;
+                let pill_rect = Rect::new(
+                    reg_box.right().saturating_sub(pw),
                     cur_y,
+                    pw.min(reg_box.width),
+                    1,
+                );
+                draw_row_with_right_badge(
+                    buf,
+                    Rect::new(reg_box.x, cur_y, reg_box.width, 1),
+                    reg_box.x,
                     legend,
                     Style::default().fg(theme.text_dim).bg(theme.panel_bg),
+                    pill_txt,
+                    Style::default()
+                        .fg(if self.show_settlements {
+                            theme.bg
+                        } else {
+                            theme.hero_gold
+                        })
+                        .bg(if self.show_settlements {
+                            theme.hero_gold
+                        } else {
+                            theme.panel_bg_alt
+                        })
+                        .add_modifier(Modifier::BOLD),
                 );
+                self.hits.settlement_toggle_rect = Some(pill_rect);
                 cur_y += 1;
             }
 
@@ -1147,26 +1442,55 @@ impl CareerUiState {
                 cur_y += 1;
             }
 
-            // Fill remaining breathing room with selected region's lore summary
+            // Fill remaining breathing room with selected region's settlements (if toggled) or lore summary
             if cur_y + 1 < content_end
                 && let Some(sel_reg) = data.world.regions.get(self.region_idx)
             {
                 cur_y += 1;
-                let desc_key = format!("region.{}.desc", sel_reg.id);
-                let desc = data.tr(locale, &desc_key);
-                for line in wrap_text_width(desc, reg_box.width.saturating_sub(2) as usize) {
-                    if cur_y >= content_end {
-                        break;
-                    }
-                    draw_text_clipped(
-                        buf,
-                        reg_box,
-                        reg_box.x + 1,
-                        cur_y,
-                        &line,
-                        Style::default().fg(theme.text_dim).bg(theme.panel_bg),
+                if self.show_settlements {
+                    let s_names: Vec<&str> = sel_reg
+                        .settlements
+                        .iter()
+                        .map(|s| data.tr(locale, &s.name_key))
+                        .collect();
+                    let line_txt = format!(
+                        "{} ({}): {}",
+                        pick4(locale, "本区聚落", "本區聚落", "Settlements", "拠点"),
+                        s_names.len(),
+                        s_names.join(" · ")
                     );
-                    cur_y += 1;
+                    for line in wrap_text_width(&line_txt, reg_box.width.saturating_sub(2) as usize)
+                    {
+                        if cur_y >= content_end {
+                            break;
+                        }
+                        draw_text_clipped(
+                            buf,
+                            reg_box,
+                            reg_box.x + 1,
+                            cur_y,
+                            &line,
+                            Style::default().fg(theme.hero_gold).bg(theme.panel_bg),
+                        );
+                        cur_y += 1;
+                    }
+                } else {
+                    let desc_key = format!("region.{}.desc", sel_reg.id);
+                    let desc = data.tr(locale, &desc_key);
+                    for line in wrap_text_width(desc, reg_box.width.saturating_sub(2) as usize) {
+                        if cur_y >= content_end {
+                            break;
+                        }
+                        draw_text_clipped(
+                            buf,
+                            reg_box,
+                            reg_box.x + 1,
+                            cur_y,
+                            &line,
+                            Style::default().fg(theme.text_dim).bg(theme.panel_bg),
+                        );
+                        cur_y += 1;
+                    }
                 }
             }
 
@@ -1823,10 +2147,12 @@ impl CareerUiState {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_guide_pane(
         &mut self,
         frame: &mut Frame,
         area: Rect,
+        career: &CareerState,
         guide: &gwt_core::MiraculousGuideReport,
         data: &Data,
         locale: Locale,
@@ -1837,10 +2163,10 @@ impl CareerUiState {
             area,
             Some(pick4(
                 locale,
-                "《昆特牌神奇指南》实时缺卡统计",
-                "《昆特牌神奇指南》即時缺卡統計",
-                "A Miraculous Guide to Gwent",
-                "グウェントの素晴らしいガイド",
+                "《昆特牌神奇指南》缺卡定位与直达 [←/→地区 · ↑/↓缺卡 · Enter直达]",
+                "《昆特牌神奇指南》缺卡定位與直達 [←/→地區 · ↑/↓缺卡 · Enter直達]",
+                "Miraculous Guide [Lt/Rt Region · Up/Dn Card · Enter Jump]",
+                "グウェントの書 [←/→地域 · ↑/↓未所持 · Enter移動]",
             )),
             !self.focus_buttons,
             theme,
@@ -1852,64 +2178,57 @@ impl CareerUiState {
         let bar = format_progress_bar(
             usize::from(collected),
             usize::from(guide.total_collectible.max(1)),
-            24,
+            20,
         );
 
         let mut y = inner.y;
         let max_y = inner.y + inner.height;
-        draw_text_clipped(
-            buf,
-            inner,
-            inner.x,
-            y,
-            &format!(
-                "{}: {collected}/{}  {bar}",
-                pick4(
-                    locale,
-                    "总收集进度",
-                    "總收集進度",
-                    "Total Collection",
-                    "総収集進捗"
+        if y < max_y {
+            draw_text_clipped(
+                buf,
+                inner,
+                inner.x,
+                y,
+                &format!(
+                    "{}: {collected}/{}  {bar}  (Shop:{} Rand:{}+{})",
+                    pick4(locale, "总收集", "總收集", "Total", "総収集"),
+                    guide.total_collectible,
+                    guide.missing_shop_cards,
+                    guide.missing_base_random_pool,
+                    guide.missing_skellige_random_pool
                 ),
-                guide.total_collectible
-            ),
-            Style::default()
-                .fg(theme.hero_gold)
-                .bg(theme.panel_bg)
-                .add_modifier(Modifier::BOLD),
-        );
-        y += 2;
+                Style::default()
+                    .fg(theme.hero_gold)
+                    .bg(theme.panel_bg)
+                    .add_modifier(Modifier::BOLD),
+            );
+            y += 1;
+        }
 
+        // 6-region summary rows (clickable to focus region)
         for (i, reg) in data.world.regions.iter().enumerate() {
-            if y >= max_y.saturating_sub(4) {
+            if y >= max_y {
                 break;
             }
             let r = Rect::new(inner.x, y, inner.width, 1);
             let miss = guide.missing_by_region.get(&reg.id).copied().unwrap_or(0);
-            let sel = !self.focus_buttons && i == self.list_cursor;
+            let sel = i == self.region_idx;
             let st = if sel {
                 Style::default()
-                    .fg(theme.select_fg)
-                    .bg(theme.select_bg)
+                    .fg(theme.hero_gold)
+                    .bg(theme.panel_bg_alt)
                     .add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(theme.text).bg(theme.panel_bg)
             };
             fill_rect(buf, r, st);
-            let prefix = if sel { "▸ " } else { "  " };
+            let prefix = if sel { "◎ " } else { "  " };
             let badge = if miss == 0 {
-                pick4(
-                    locale,
-                    "已集齐 ✓",
-                    "已集齊 ✓",
-                    "Complete ✓",
-                    "コンプリート ✓",
-                )
-                .to_string()
+                pick4(locale, "已集齐 ✓", "已集齊 ✓", "Complete ✓", "完了 ✓").to_string()
             } else {
                 format!(
                     "{}: {miss}",
-                    pick4(locale, "剩余未收集", "剩餘未收集", "Missing", "残り")
+                    pick4(locale, "缺卡", "缺卡", "Missing", "残り")
                 )
             };
             draw_row_with_right_badge(
@@ -1925,61 +2244,109 @@ impl CareerUiState {
                     } else {
                         theme.accent
                     })
-                    .bg(if sel { theme.select_bg } else { theme.panel_bg }),
+                    .bg(if sel {
+                        theme.panel_bg_alt
+                    } else {
+                        theme.panel_bg
+                    }),
             );
             self.hits.list_rects.push((r, i));
             y += 1;
         }
 
-        y += 1;
-        let summary_lines = [
-            format!(
-                "{}: {}",
+        // Bottom scrollable missing-card source list for selected region (one-click/Enter jump!)
+        let detail_top = (y + 1).min(max_y);
+        let detail_h = max_y.saturating_sub(detail_top);
+        if detail_h < 3 {
+            return;
+        }
+        let r_idx = self.region_idx % data.world.regions.len().max(1);
+        let reg_name = data
+            .world
+            .regions
+            .get(r_idx)
+            .map(|r| data.tr(locale, &r.name_key))
+            .unwrap_or("-");
+        let sources = Self::missing_sources_for_region(r_idx, career, data, locale);
+        let detail_rect = Rect::new(inner.x, detail_top, inner.width, detail_h);
+        let d_inner = render_panel_styled(
+            buf,
+            detail_rect,
+            Some(&format!(
+                "{reg_name} — {} ({})",
                 pick4(
                     locale,
-                    "各地商店剩余未购卡牌",
-                    "各地商店剩餘未購卡牌",
-                    "Remaining Shop Cards",
-                    "商店残りカード"
+                    "缺卡来源直达 [Enter/点击跳转]",
+                    "缺卡來源直達 [Enter/點擊跳轉]",
+                    "Missing Sources [Enter/Click Jump]",
+                    "未所持入手先 [Enter/クリック移動]"
                 ),
-                guide.missing_shop_cards
-            ),
-            format!(
-                "{}: {}",
-                pick4(
-                    locale,
-                    "大陆无名商人随机奖池剩余",
-                    "大陸無名商人隨機獎池剩餘",
-                    "Base Random Merchant Pool Remaining",
-                    "大陸ランダム報酬残り"
-                ),
-                guide.missing_base_random_pool
-            ),
-            format!(
-                "{}: {}",
-                pick4(
-                    locale,
-                    "史凯利杰收集池剩余",
-                    "史凱利傑收集池剩餘",
-                    "Skellige Random Pool Remaining",
-                    "スケリッジ報酬残り"
-                ),
-                guide.missing_skellige_random_pool
-            ),
-        ];
-        for line in summary_lines {
-            if y >= max_y {
-                break;
-            }
-            draw_text_clipped(
+                sources.len()
+            )),
+            theme.panel_bg_alt,
+            theme.border_focus,
+            !self.focus_buttons && !sources.is_empty(),
+            theme,
+        );
+        if sources.is_empty() {
+            draw_centered_text(
                 buf,
-                inner,
-                inner.x,
-                y,
-                &line,
-                Style::default().fg(theme.text_dim).bg(theme.panel_bg),
+                d_inner,
+                d_inner.y + d_inner.height / 2,
+                pick4(
+                    locale,
+                    "本地区具名 NPC 与商店卡牌已全部集齐 ✓（剩余请刷随机商人池）",
+                    "本地區具名 NPC 與商店卡牌已全部集齊 ✓（剩餘請刷隨機商人池）",
+                    "All fixed NPC & Shop cards in this region collected ✓",
+                    "この地域の固定NPC・商店カードは全収集済 ✓",
+                ),
+                Style::default().fg(theme.buff_green).bg(theme.panel_bg_alt),
             );
-            y += 1;
+            return;
+        }
+        if self.guide_source_cursor >= sources.len() {
+            self.guide_source_cursor = sources.len() - 1;
+        }
+        let vis = d_inner.height as usize;
+        if vis > 0 {
+            if self.guide_source_cursor < self.guide_source_scroll {
+                self.guide_source_scroll = self.guide_source_cursor;
+            } else if self.guide_source_cursor >= self.guide_source_scroll + vis {
+                self.guide_source_scroll = self.guide_source_cursor + 1 - vis;
+            }
+            for row in 0..vis {
+                let idx = self.guide_source_scroll + row;
+                let Some(src) = sources.get(idx) else {
+                    break;
+                };
+                let ry = d_inner.y + row as u16;
+                let r = Rect::new(d_inner.x, ry, d_inner.width, 1);
+                let sel = !self.focus_buttons && idx == self.guide_source_cursor;
+                let st = if sel {
+                    Style::default()
+                        .fg(theme.select_fg)
+                        .bg(theme.select_bg)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(theme.text).bg(theme.panel_bg_alt)
+                };
+                fill_rect(buf, r, st);
+                let prefix = if sel { "▸ " } else { "  " };
+                draw_row_with_right_badge(
+                    buf,
+                    r,
+                    r.x,
+                    &format!("{prefix}{}", src.card_name),
+                    st,
+                    &src.source_label,
+                    Style::default().fg(theme.hero_gold).bg(if sel {
+                        theme.select_bg
+                    } else {
+                        theme.panel_bg_alt
+                    }),
+                );
+                self.hits.guide_source_rects.push((r, idx));
+            }
         }
     }
 
@@ -1991,7 +2358,9 @@ impl CareerUiState {
         career: &CareerState,
         free_mode: bool,
         data: &Data,
+        sprites: &Sprites,
         locale: Locale,
+        graphics_mode: GraphicsMode,
         theme: &ThemePalette,
     ) {
         let inner = render_panel(
@@ -2000,47 +2369,58 @@ impl CareerUiState {
             Some(if free_mode {
                 pick4(
                     locale,
-                    "双 4 轮锦标赛 [自由直挑 · ←/→选轮次 · 免报名费]",
-                    "雙 4 輪錦標賽 [自由直挑 · ←/→選輪次 · 免報名費]",
-                    "Tournaments [Free Spar · Lt/Rt Pick Round · No Fee]",
-                    "二大トーナメント [フリー対戦 · ←/→回戦選択 · 無料]",
+                    "双 4 轮锦标赛对阵树 [↑/↓切换赛事 · ←/→选轮次 · 免报名费]",
+                    "雙 4 輪錦標賽對陣樹 [↑/↓切換賽事 · ←/→選輪次 · 免報名費]",
+                    "Tournament Bracket [Up/Dn Event · Lt/Rt Round · Free]",
+                    "二大トーナメント対戦表 [↑/↓大会 · ←/→回戦 · 無料]",
                 )
             } else {
                 pick4(
                     locale,
-                    "双 4 轮淘汰锦标赛（任意轮败北连胜清零）",
-                    "雙 4 輪淘汰錦標賽（任意輪敗北連勝清零）",
-                    "Dual 4-Round Elimination Tournaments",
-                    "二大4回戦勝ち抜きトーナメント",
+                    "双 4 轮淘汰锦标赛可视化对阵树（任意轮败北连胜清零）",
+                    "雙 4 輪淘汰錦標賽視覺化對陣樹（任意輪敗北連勝清零）",
+                    "Dual 4-Round Elimination Bracket (Loss Resets Streak)",
+                    "二大4回戦トーナメント対戦表（1敗で連勝リセット）",
                 )
             }),
             !self.focus_buttons,
             theme,
         );
-        let buf = frame.buffer_mut();
-        let mut y = inner.y;
-        let max_y = inner.y + inner.height;
+        if inner.width < 12 || inner.height < 6 || data.world.tournaments.is_empty() {
+            return;
+        }
+        let t_idx = self.tournament_idx % data.world.tournaments.len();
+        let split = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(3),
+                Constraint::Min(8),
+                Constraint::Length(2),
+            ])
+            .split(inner);
 
-        for (i, t) in data.world.tournaments.iter().enumerate() {
-            if y + 6 > max_y {
-                break;
-            }
-            let sel = !self.focus_buttons && i == self.tournament_idx;
+        // Top 2 clickable tournament selector cards
+        let t_cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+            .split(split[0]);
+        let buf = frame.buffer_mut();
+        for (i, t) in data.world.tournaments.iter().take(2).enumerate() {
+            let sel = i == t_idx;
             let prog = career.tournaments.get(&t.id).copied().unwrap_or_default();
-            let unlocked = free_mode || career.is_region_unlocked(&t.region_id, &data.world);
-            let card_rect = Rect::new(inner.x, y, inner.width, 6);
-            let cinner = render_panel_styled(
+            let bg = if sel {
+                theme.select_bg
+            } else {
+                theme.panel_bg_alt
+            };
+            let ci = render_panel_styled(
                 buf,
-                card_rect,
-                Some(data.tr(locale, &t.name_key)),
-                if sel {
-                    theme.select_bg
-                } else {
-                    theme.panel_bg_alt
-                },
+                t_cols[i],
+                None,
+                bg,
                 if sel {
                     theme.hero_gold
-                } else if free_mode || prog.completed {
+                } else if prog.completed {
                     theme.buff_green
                 } else {
                     theme.border
@@ -2048,125 +2428,299 @@ impl CareerUiState {
                 sel,
                 theme,
             );
-            let bg = if sel {
-                theme.select_bg
-            } else {
-                theme.panel_bg_alt
-            };
-            let req_fac = match t.forced_faction {
-                Some(Faction::Skellige) => pick4(
-                    locale,
-                    "强制史凯利杰牌组",
-                    "強制史凱利傑牌組",
-                    "Skellige Deck Required",
-                    "スケリッジ限定",
-                ),
-                Some(_) => "Restricted",
-                None => pick4(
-                    locale,
-                    "任意合法阵营牌组",
-                    "任意合法陣營牌組",
-                    "Any Legal Faction",
-                    "全勢力参加可",
-                ),
-            };
-            let status = if free_mode {
-                let r_no = (self.free_tourney_round % t.rounds.len().max(1)) + 1;
-                format!(
-                    "{} R{r_no}/{}",
-                    pick4(
-                        locale,
-                        "自由直挑 · 免克朗",
-                        "自由直挑 · 免克朗",
-                        "FREE SPAR · No Fee",
-                        "フリー対戦 · 無料"
-                    ),
-                    t.rounds.len()
-                )
-            } else if prog.completed {
-                pick4(locale, "已夺冠 ★", "已奪冠 ★", "CHAMPION ★", "優勝済 ★").to_string()
+            let badge = if prog.completed {
+                "★"
             } else if prog.active {
-                format!("LIVE R{}/4", prog.current_round + 1)
-            } else if unlocked {
-                format!("Fee {}Cr | Prize {}Cr", t.entry_fee, t.prize_crowns)
+                "LIVE"
+            } else if free_mode {
+                "FREE"
             } else {
-                pick4(
-                    locale,
-                    "地区未解锁",
-                    "地區未解鎖",
-                    "Region Locked",
-                    "地域未開放",
-                )
-                .to_string()
+                "OPEN"
             };
             draw_row_with_right_badge(
                 buf,
-                Rect::new(cinner.x, cinner.y, cinner.width, 1),
-                cinner.x,
-                req_fac,
-                Style::default().fg(theme.accent).bg(bg),
-                &status,
+                ci,
+                ci.x,
+                &format!(
+                    "{}{}",
+                    if sel { "▸ " } else { "  " },
+                    data.tr(locale, &t.name_key)
+                ),
                 Style::default()
-                    .fg(if free_mode || prog.completed {
+                    .fg(if sel { theme.hero_gold } else { theme.text })
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+                badge,
+                Style::default().fg(theme.buff_green).bg(bg),
+            );
+            self.hits.list_rects.push((t_cols[i], i));
+        }
+
+        // Middle: Visual 4-Round Elimination Bracket Tree (left) + Active Round Opponent Dossier (right)
+        let t = &data.world.tournaments[t_idx];
+        let prog = career.tournaments.get(&t.id).copied().unwrap_or_default();
+        let active_round = if free_mode {
+            self.free_tourney_round % t.rounds.len().max(1)
+        } else if prog.completed {
+            t.rounds.len().saturating_sub(1)
+        } else {
+            usize::from(prog.current_round).min(t.rounds.len().saturating_sub(1))
+        };
+
+        let body_cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(58), Constraint::Percentage(42)])
+            .split(split[1]);
+
+        let tree_inner = render_panel_styled(
+            buf,
+            body_cols[0],
+            Some(pick4(
+                locale,
+                "4 轮晋级对阵树",
+                "4 輪晉級對陣樹",
+                "4-Round Bracket Tree",
+                "4回戦トーナメント表",
+            )),
+            theme.panel_bg,
+            theme.border,
+            false,
+            theme,
+        );
+
+        let stage_labels = [
+            pick4(locale, "R1 首轮", "R1 首輪", "R1 Opening", "R1 1回戦"),
+            pick4(locale, "R2 复赛", "R2 複賽", "R2 Quarter", "R2 2回戦"),
+            pick4(locale, "R3 半决赛", "R3 準決賽", "R3 Semi", "R3 準決勝"),
+            pick4(locale, "R4 总决赛", "R4 總決賽", "R4 Final", "R4 決勝"),
+        ];
+        let mut ty = tree_inner.y;
+        let tmax_y = tree_inner.bottom();
+        for (ri, rdef) in t.rounds.iter().enumerate() {
+            if ty >= tmax_y {
+                break;
+            }
+            let r_npc_name = data
+                .world
+                .npc(&rdef.npc_id)
+                .map(|n| data.tr(locale, &n.name_key))
+                .unwrap_or(&rdef.npc_id);
+            let defeated = !free_mode
+                && (prog.completed || (prog.active && ri < usize::from(prog.current_round)));
+            let is_current = ri == active_round && (!prog.completed || free_mode);
+            let connector = match ri {
+                0 => "┌─",
+                3 => "└─",
+                _ => "├─",
+            };
+            let (mark, col, bg) = if defeated {
+                ("✓", theme.buff_green, theme.panel_bg)
+            } else if is_current {
+                ("▶", theme.hero_gold, theme.select_bg)
+            } else {
+                ("·", theme.text_dim, theme.panel_bg)
+            };
+            let row_rect = Rect::new(tree_inner.x, ty, tree_inner.width, 1);
+            fill_rect(buf, row_rect, Style::default().fg(col).bg(bg));
+            let stg = stage_labels.get(ri).copied().unwrap_or("R");
+            let line = format!("{connector} {mark} [{stg}] {r_npc_name}");
+            draw_text_clipped(
+                buf,
+                tree_inner,
+                tree_inner.x,
+                ty,
+                &line,
+                Style::default()
+                    .fg(col)
+                    .bg(bg)
+                    .add_modifier(if is_current || defeated {
+                        Modifier::BOLD
+                    } else {
+                        Modifier::empty()
+                    }),
+            );
+            self.hits.tourney_round_rects.push((row_rect, ri));
+            ty += 1;
+            if ri < 3 && ty < tmax_y.saturating_sub(2) {
+                draw_text_clipped(
+                    buf,
+                    tree_inner,
+                    tree_inner.x,
+                    ty,
+                    "│   └──▶",
+                    Style::default().fg(theme.border_subtle).bg(theme.panel_bg),
+                );
+                ty += 1;
+            }
+        }
+        if ty < tmax_y {
+            let cup = if prog.completed {
+                pick4(
+                    locale,
+                    "  ★ 冠军金杯已夺得！",
+                    "  ★ 冠軍金盃已奪得！",
+                    "  ★ CHAMPION TROPHY WON!",
+                    "  ★ 優勝トロフィー獲得済！",
+                )
+            } else {
+                pick4(
+                    locale,
+                    "  ──▶ ★ 冠军金杯 (4 连胜加冕)",
+                    "  ──▶ ★ 冠軍金盃 (4 連勝加冕)",
+                    "  ──▶ ★ CHAMPION CUP (4-0 Crown)",
+                    "  ──▶ ★ 優勝トロフィー (4連勝)",
+                )
+            };
+            draw_text_clipped(
+                buf,
+                tree_inner,
+                tree_inner.x,
+                ty,
+                cup,
+                Style::default()
+                    .fg(if prog.completed {
                         theme.buff_green
                     } else {
                         theme.hero_gold
                     })
-                    .bg(bg)
+                    .bg(theme.panel_bg)
                     .add_modifier(Modifier::BOLD),
             );
-
-            // 4-round elimination bracket tree
-            let mut bracket = Vec::new();
-            let free_r = self.free_tourney_round % t.rounds.len().max(1);
-            for (ri, rdef) in t.rounds.iter().enumerate() {
-                let r_npc = data
-                    .world
-                    .npc(&rdef.npc_id)
-                    .map(|n| data.tr(locale, &n.name_key))
-                    .unwrap_or(&rdef.npc_id);
-                let mark = if free_mode {
-                    if sel && ri == free_r { "▸" } else { "·" }
-                } else if prog.completed || (prog.active && ri < usize::from(prog.current_round)) {
-                    "✓"
-                } else if prog.active && ri == usize::from(prog.current_round) {
-                    "▸"
-                } else {
-                    "·"
-                };
-                bracket.push(format!(
-                    "{mark}R{}:{}",
-                    ri + 1,
-                    truncate_ellipsis(r_npc, 10)
-                ));
-            }
-            if cinner.height >= 2 {
-                draw_text_clipped(
-                    buf,
-                    cinner,
-                    cinner.x,
-                    cinner.y + 1,
-                    &bracket.join(" -> "),
-                    Style::default().fg(theme.text).bg(bg),
-                );
-            }
-            if cinner.height >= 3 {
-                let best_txt = format!(
-                    "Best Streak: {}/4 | Attempts: {}",
-                    prog.best_round_reached, prog.attempts
-                );
-                draw_text_clipped(
-                    buf,
-                    cinner,
-                    cinner.x,
-                    cinner.y + 2,
-                    &best_txt,
-                    Style::default().fg(theme.text_dim).bg(bg),
-                );
-            }
-            self.hits.list_rects.push((card_rect, i));
-            y += 7;
         }
+
+        // Right: Active Round Opponent Portrait + Faction + Reward Card Preview
+        let opp_inner = render_panel(
+            buf,
+            body_cols[1],
+            Some(pick4(
+                locale,
+                "当前轮次对手档案",
+                "當前輪次對手檔案",
+                "Round Opponent",
+                "対戦相手詳細",
+            )),
+            false,
+            theme,
+        );
+        if let Some(rdef) = t.rounds.get(active_round)
+            && let Some(npc) = data.world.npc(&rdef.npc_id)
+        {
+            let o_split = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Min(5), Constraint::Length(4)])
+                .split(opp_inner);
+            let ldef = data.catalog.get(npc.deck.leader);
+            let lsp = ldef
+                .and_then(|d| sprites.card_or_fallback(&d.sprite_key, npc.faction).0)
+                .or_else(|| sprites.faction_emblem(npc.faction));
+            render_portrait_box(
+                buf,
+                o_split[0],
+                lsp,
+                npc.faction,
+                data.tr(locale, &npc.name_key),
+                Some(npc.faction.code()),
+                graphics_mode,
+                theme,
+            );
+            let info = o_split[1];
+            let reward_line = if let Some(cid) = rdef.reward_card.or(npc.guaranteed_drop) {
+                format!(
+                    "{}: {}",
+                    pick4(locale, "奖励卡", "獎勵卡", "Reward", "報酬"),
+                    data.card_name_by_id(locale, cid)
+                )
+            } else {
+                format!("Fee {}Cr / Prize {}Cr", t.entry_fee, t.prize_crowns)
+            };
+            let lines = [
+                format!(
+                    "{} | {:?}",
+                    data.faction_name(locale, npc.faction),
+                    npc.difficulty
+                ),
+                reward_line,
+                format!(
+                    "Best: {}/4 | Runs: {}",
+                    prog.best_round_reached, prog.attempts
+                ),
+            ];
+            for (li, l) in lines.iter().enumerate() {
+                let ly = info.y + li as u16;
+                if ly >= info.bottom() {
+                    break;
+                }
+                draw_text_clipped(
+                    buf,
+                    info,
+                    info.x,
+                    ly,
+                    l,
+                    Style::default()
+                        .fg(if li == 0 {
+                            theme.hero_gold
+                        } else if li == 1 {
+                            theme.buff_green
+                        } else {
+                            theme.text_dim
+                        })
+                        .bg(theme.panel_bg),
+                );
+            }
+        }
+
+        // Bottom rule banner
+        let req_fac = match t.forced_faction {
+            Some(Faction::Skellige) => pick4(
+                locale,
+                "强制史凯利杰牌组",
+                "強制史凱利傑牌組",
+                "Skellige Deck Required",
+                "スケリッジ限定",
+            ),
+            _ => pick4(
+                locale,
+                "任意合法阵营牌组",
+                "任意合法陣營牌組",
+                "Any Legal Faction",
+                "全勢力参加可",
+            ),
+        };
+        let rule_txt = if free_mode {
+            format!(
+                "{req_fac}  |  {}",
+                pick4(
+                    locale,
+                    "自由直挑模式：免克朗且不计生涯进度",
+                    "自由直挑模式：免克朗且不計生涯進度",
+                    "Free Mode: No entry fee, career untouched",
+                    "フリー対戦：参加費無料・キャリア未反映"
+                )
+            )
+        } else {
+            format!(
+                "{req_fac}  |  Fee {}Cr / Prize {}Cr  |  {}",
+                t.entry_fee,
+                t.prize_crowns,
+                pick4(
+                    locale,
+                    "! 任意轮落败连胜清零！",
+                    "! 任意輪落敗連勝清零！",
+                    "Any loss resets 4-round streak to 0/4!",
+                    "1敗で4連勝がリセット！"
+                )
+            )
+        };
+        draw_centered_text(
+            buf,
+            split[2],
+            split[2].y,
+            &rule_txt,
+            Style::default()
+                .fg(theme.debuff_red)
+                .bg(theme.panel_bg)
+                .add_modifier(Modifier::BOLD),
+        );
     }
 }
 

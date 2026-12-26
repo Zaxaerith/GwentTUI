@@ -2,17 +2,19 @@
 //! Comprehensive `gwt-tui` unit test suite covering:
 //! - Full CLI parsing (`--lang`, `--theme`, `--engine-p2`, `--assets-dir`, `--save-dir`,
 //!   `--original-art-only`, `--preview`, `-V/--version`, `-h/--help`)
-//! - Embedded 185-card / 22-leader / 72-NPC / 10-preset / 18-puzzle / 5-lesson 16-drill data
+//! - Embedded 185-card / 22-leader / 72-NPC / 10-preset / 24-puzzle / 5-lesson 16-drill data
 //! - Every official puzzle verified solvable via `gwt_ai::verify_puzzle_solvable(..., 50_000)`
 //! - Every official tutorial drill validated and executed end-to-end via `expected_actions`
 //! - `CustomPuzzle` `gwz1:` export/import round-trip, OSC 52 formatting, and Daily Challenge
 //! - Three-track atomic storage & automatic `.corrupt.<ts>.json` backup recovery in `temp_dir()`
 //! - All 7 Witcher themes & L0-L3 responsive battlefield layout breakpoints
 //! - Pass 600ms hold + `[P]` modal anti-misclick state machine & GWI command line parser
-//! - Headless zero-panic & zero-banned-symbol render smoke across all 15 screens & match modes
+//! - Wave 6: 8 named free slots, `gwd1:` deck codes, DeckAnalytics, Tavern Draft & Endless Gauntlet
+//! - Headless zero-panic & zero-banned-symbol render smoke across all 17 screens & match modes
 
 use super::*;
-use crate::app::career::{CareerTab, compute_map_layout, compute_map_pin_and_tag};
+use crate::app::career::{CareerTab, CareerUiState, compute_map_layout, compute_map_pin_and_tag};
+use crate::app::deck_collection::{DeckTextInput, PoolFilterMode, PoolSortMode};
 use crate::app::match_play::MatchSubModal;
 use crate::app::modes::{WorkshopState, civil_from_days};
 use crate::app::replays::ActiveReplayView;
@@ -21,7 +23,7 @@ use crate::data::{Data, Locale};
 use crate::gwi_client::parse_command_line;
 use crate::input::PassConfirmMode;
 use crate::parse_cli_args;
-use crate::presenter::{PASS_HOLD_TARGET_MS, PassHoldState};
+use crate::presenter::{AnimCue, FeedbackState, PASS_HOLD_TARGET_MS, PassHoldState, Presenter};
 use crate::renderer::halfblock::{GraphicsMode, SpriteBackdrop, render_sprite_halfblock};
 use crate::renderer::px3::Sprite;
 use crate::renderer::sprite_loader::Sprites;
@@ -31,9 +33,10 @@ use crate::widgets::battlefield::{HudHoverTarget, InspectedCard, LayoutTier};
 use crate::widgets::{format_osc52_clipboard, is_safe_ui_char, render_panel};
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use gwt_core::{
-    CardInstance, CardInstanceId, CustomPuzzle, DailyChallenge, DailyDate, MatchState,
-    PendingEffect, ReplayMetadata, ReplayPlayer, ReplayRecord, ReplayRecorder, RowSlotKind, Side,
-    TutorialSession,
+    CardInstance, CardInstanceId, CustomPuzzle, DECK_CODE_PREFIX, DRAFT_TOTAL_PICKS,
+    DailyChallenge, DailyDate, MatchEvent, MatchState, NAMED_DECK_SLOTS, NpcDifficulty,
+    PendingEffect, ReplayMetadata, ReplayPlayer, ReplayRecord, ReplayRecorder, RoundRecord,
+    RoundWinner, RowSlotKind, Side, TutorialSession, WeatherKind, analyze_deck, decode_deck_code,
 };
 use ratatui::{Terminal, backend::TestBackend, buffer::Buffer, layout::Rect, style::Color};
 use std::fs;
@@ -100,7 +103,7 @@ fn embedded_data_loads_185_cards_10_presets_72_npcs_puzzles_and_tutorials() {
         .expect("canonical 185-card catalog");
     assert_eq!(data.presets.len(), 10);
     assert_eq!(data.world.all_npcs().len(), 72);
-    assert_eq!(data.puzzles.len(), 18);
+    assert_eq!(data.puzzles.len(), 24);
     assert_eq!(data.tutorial_chapters.len(), 5);
     assert_eq!(data.tutorials.len(), 16);
     assert!(data.i18n.get_locale(Locale::ZhCn, "ui.app.title").is_some());
@@ -235,6 +238,258 @@ fn layout_tiers_match_docs_06_breakpoints() {
     assert_eq!(LayoutTier::classify(96, 28), LayoutTier::L1);
     assert_eq!(LayoutTier::classify(116, 36), LayoutTier::L2);
     assert_eq!(LayoutTier::classify(152, 44), LayoutTier::L3);
+    assert_eq!(LayoutTier::L0.hand_height(), 3);
+    assert_eq!(LayoutTier::L1.hand_height(), 5);
+    assert_eq!(LayoutTier::L2.hand_height(), 7);
+    assert_eq!(LayoutTier::L3.hand_height(), 8);
+}
+
+#[test]
+fn battlefield_card_rows_render_pixel_portraits_and_text_fallback_stays_clean() {
+    let dir = TestDir::new("gwt_test_battlefield_cards");
+    let mut app = test_app(&dir);
+    let mut puzzle = app.data.puzzles[0].clone();
+    let side = puzzle.player_side;
+    let hand_card = fixture_card(
+        &mut puzzle.initial_state,
+        &app.data,
+        "blue_stripes_commando",
+    );
+    puzzle.initial_state.player_mut(side).hand.push(hand_card);
+    let board_card = fixture_card(
+        &mut puzzle.initial_state,
+        &app.data,
+        "blue_stripes_commando",
+    );
+    let row = app.data.catalog.get(board_card.def_id).unwrap().rows[0];
+    puzzle
+        .initial_state
+        .board
+        .row_mut(side, row)
+        .units
+        .push(board_card);
+
+    app.launch_puzzle(puzzle.clone(), false, Screen::PuzzlesLobby);
+    let hand_cursor = app
+        .active_match
+        .as_ref()
+        .expect("puzzle session")
+        .state()
+        .player(side)
+        .hand
+        .iter()
+        .position(|card| card.id == hand_card.id)
+        .expect("inserted hand card");
+    app.active_match
+        .as_mut()
+        .expect("puzzle session")
+        .hand_cursor = hand_cursor;
+
+    // Both L3 (160x48) and L2 (120x40) render Halfblock pixel portraits inside hand & board cards
+    for (w, h, label) in [
+        (160, 48, "L3 battlefield card portraits"),
+        (120, 40, "L2 battlefield card portraits"),
+    ] {
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("terminal");
+        render_checked(&mut terminal, &mut app, label);
+        let session = app.active_match.as_ref().expect("puzzle session");
+        let hand_rect = session
+            .field_hits
+            .hand_slots
+            .iter()
+            .find(|(_, index)| session.state().player(side).hand[*index].id == hand_card.id)
+            .expect("hand card hit rect")
+            .0;
+        let unit_rect = session
+            .field_hits
+            .unit_rects
+            .iter()
+            .find(|(_, owner, combat_row, slot)| {
+                *owner == side
+                    && *combat_row == row
+                    && session.state().board.row(side, row).units[*slot].id == board_card.id
+            })
+            .expect("board unit hit rect")
+            .0;
+        let buffer = terminal.backend().buffer();
+        for rect in [hand_rect, unit_rect] {
+            assert!(
+                (rect.y..rect.bottom()).any(|y| {
+                    (rect.x..rect.right()).any(|x| {
+                        let cell = &buffer[(x, y)];
+                        cell.symbol() == "▀"
+                            && matches!(cell.fg, Color::Rgb(..))
+                            && matches!(cell.bg, Color::Rgb(..))
+                    })
+                }),
+                "card portrait missing from its battlefield rect in {label}"
+            );
+        }
+    }
+
+    // Empty hand (H:0) with ready leader shows actionable guidance instead of bare "empty"
+    let mut empty_hand_puzzle = puzzle.clone();
+    empty_hand_puzzle
+        .initial_state
+        .player_mut(side)
+        .hand
+        .clear();
+    empty_hand_puzzle.initial_state.player_mut(side).leader_used = false;
+    empty_hand_puzzle
+        .initial_state
+        .player_mut(side)
+        .leader_disabled = false;
+    app.launch_puzzle(empty_hand_puzzle, false, Screen::PuzzlesLobby);
+    app.settings.locale = Locale::ZhCn;
+    let mut l2_term = Terminal::new(TestBackend::new(120, 40)).expect("L2 empty hand terminal");
+    let rendered = render_checked(&mut l2_term, &mut app, "Empty hand actionable prompt");
+    assert!(
+        rendered.contains("[X]") || rendered.contains("[P]"),
+        "empty hand prompt should guide player to leader/pass actions"
+    );
+
+    // Crowded combat row (9 units) renders cleanly across L3/L2/L1/L0 with zero panic/overflow
+    let mut crowded = puzzle.clone();
+    for _ in 0..8 {
+        let extra = fixture_card(
+            &mut crowded.initial_state,
+            &app.data,
+            "blue_stripes_commando",
+        );
+        crowded
+            .initial_state
+            .board
+            .row_mut(side, row)
+            .units
+            .push(extra);
+    }
+    app.launch_puzzle(crowded, false, Screen::PuzzlesLobby);
+    for (w, h) in [(160, 48), (120, 40), (96, 28), (80, 24)] {
+        let mut t = Terminal::new(TestBackend::new(w, h)).expect("crowded row terminal");
+        render_checked(&mut t, &mut app, &format!("Crowded 9-unit row {w}x{h}"));
+    }
+
+    // L0 (80x24) auto-degrades to pure TextOnly with strictly zero Halfblock cells even when
+    // user prefers Halfblock!
+    app.settings.graphics_mode = GraphicsMode::Halfblock;
+    app.launch_puzzle(puzzle, false, Screen::PuzzlesLobby);
+    let mut compact = Terminal::new(TestBackend::new(80, 24)).expect("L0 terminal");
+    render_checked(&mut compact, &mut app, "L0 text-only battlefield");
+    assert!(
+        !compact
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .any(|cell| cell.symbol() == "▀")
+    );
+}
+
+#[test]
+fn presenter_orders_and_deduplicates_match_feedback() {
+    let data = Data::load(None).expect("match data");
+    let state = data.puzzles[0].initial_state.clone();
+    let scores = state.scores(&data.catalog);
+    let weather_card = data
+        .catalog
+        .get_by_slug("biting_frost")
+        .expect("biting_frost")
+        .id;
+    let spy_card = data.presets[1].deck.cards[0];
+    let events = [
+        MatchEvent::CardPlayed {
+            side: Side::P1,
+            card: weather_card,
+            row: None,
+        },
+        MatchEvent::WeatherApplied {
+            side: Side::P1,
+            kind: WeatherKind::Frost,
+        },
+        MatchEvent::LeaderActivated {
+            side: Side::P2,
+            ability: state.player(Side::P2).leader_ability,
+        },
+        MatchEvent::SpyDeployed {
+            actor: Side::P2,
+            card: spy_card,
+            target_side: Side::P1,
+            row: gwt_core::CombatRow::Close,
+            drawn: 2,
+        },
+        MatchEvent::RowSlotPlaced {
+            side: Side::P1,
+            row: gwt_core::CombatRow::Close,
+            slot_kind: RowSlotKind::Horn,
+            from_leader: true,
+        },
+        MatchEvent::Passed { side: Side::P2 },
+        MatchEvent::RoundEnded {
+            record: RoundRecord {
+                round: 1,
+                score_p1: 27,
+                score_p2: 18,
+                winner: RoundWinner::P1,
+            },
+        },
+        MatchEvent::NorthernRealmsDraw { side: Side::P1 },
+    ];
+    let mut presenter = Presenter::default();
+    let log = presenter.enqueue_events(
+        &events,
+        crate::input::AnimSpeed::Normal,
+        &data,
+        Locale::En,
+        FeedbackState {
+            state: &state,
+            scores: &scores,
+            viewer: Side::P1,
+            landing: None,
+            gems_before: [2, 2],
+            agile_play: None,
+        },
+    );
+    let weather_name = data.weather_name(Locale::En, WeatherKind::Frost);
+    assert_eq!(
+        log.iter()
+            .filter(|line| line.contains(&weather_name))
+            .count(),
+        1,
+        "weather play must emit exactly one deduplicated battle log line"
+    );
+    assert!(matches!(
+        presenter.active.as_ref().map(|anim| &anim.cue),
+        Some(AnimCue::CardPlay { .. })
+    ));
+
+    // Advance through CardPlay (650) -> WeatherTint (750) -> LeaderActivated (850) -> SpyDrawn (750)
+    presenter.tick(Duration::from_millis(650));
+    assert_eq!(presenter.weather_tint(), Some(Some(WeatherKind::Frost)));
+    presenter.tick(Duration::from_millis(750));
+    assert!(matches!(
+        presenter.active.as_ref().map(|anim| &anim.cue),
+        Some(AnimCue::LeaderActivated)
+    ));
+    presenter.tick(Duration::from_millis(850));
+    assert!(matches!(
+        presenter.active.as_ref().map(|anim| &anim.cue),
+        Some(AnimCue::SpyDrawn)
+    ));
+    presenter.tick(Duration::from_millis(750));
+    assert!(
+        presenter
+            .row_slot_sweep(Side::P1, gwt_core::CombatRow::Close, 40)
+            .is_some()
+    );
+    presenter.tick(Duration::from_millis(700));
+    assert!(matches!(
+        presenter.active.as_ref().map(|anim| &anim.cue),
+        Some(AnimCue::OpponentPassed)
+    ));
+    presenter.tick(Duration::from_millis(950));
+    assert!(presenter.showing_round());
+    assert!(presenter.skip_round());
+    assert!(!presenter.is_busy());
 }
 
 #[test]
@@ -503,6 +758,8 @@ fn headless_matrix_renders_every_screen_in_every_locale_and_both_contrasts() {
         Screen::PuzzlesLobby,
         Screen::TutorialsLobby,
         Screen::DailyLobby,
+        Screen::Draft,
+        Screen::Gauntlet,
         Screen::Workshop,
         Screen::Achievements,
         Screen::ReplaysCoach,
@@ -1313,7 +1570,7 @@ fn free_mode_deck_builder_opens_all_185_cards_and_22_leaders_without_polluting_c
         // Every deckable card of this faction + Neutral must be available up to max_copies
         let pool = app
             .deck_builder
-            .available_pool(&app.career, true, &app.data);
+            .available_pool(&app.career, true, &app.data, Locale::En);
         let mut counts = std::collections::BTreeMap::<gwt_core::CardDefId, usize>::new();
         for &cid in &app.deck_builder.draft.cards {
             *counts.entry(cid).or_insert(0) += 1;
@@ -1577,6 +1834,779 @@ fn free_mode_headless_render_matrix_zero_panics_and_zero_banned_symbols() {
 
             app.screen = Screen::Match;
             render_checked(&mut terminal, &mut app, "Free Sparring Match");
+        }
+    }
+}
+
+fn drive_active_match_to_completion(app: &mut App) {
+    for _ in 0..80 {
+        let done = app.active_match.as_ref().is_none_or(|s| s.is_finished());
+        if done {
+            break;
+        }
+        let next_action = {
+            let session = app.active_match.as_ref().expect("active match");
+            let legal = session.state().legal_actions(&app.data.catalog);
+            legal
+                .iter()
+                .copied()
+                .find(|a| {
+                    matches!(
+                        a,
+                        gwt_core::PlayerAction::FinishMulligan
+                            | gwt_core::PlayerAction::Pass
+                            | gwt_core::PlayerAction::ChooseFirstTurn { .. }
+                            | gwt_core::PlayerAction::Acknowledge
+                    )
+                })
+                .unwrap_or(legal[0])
+        };
+        if let Some(session) = &mut app.active_match {
+            session.submit_action(
+                next_action,
+                crate::input::AnimSpeed::Instant,
+                &app.data,
+                Locale::En,
+            );
+        }
+    }
+    assert!(
+        app.active_match.as_ref().is_some_and(|s| s.is_finished()),
+        "match should reach Finished state"
+    );
+    app.tick(Duration::from_millis(33), false);
+}
+
+#[test]
+fn wave6_legacy_progress_backward_compat_deserialization() {
+    let dir = TestDir::new("gwt_test_w6_legacy_progress");
+    // Legacy v1.1.0 progress.v1.json missing named_decks, active_draft, draft_stats,
+    // active_gauntlet, and gauntlet_stats
+    fs::write(
+        dir.0.join("progress.v1.json"),
+        r#"{"schema_version":1,"solved_puzzles":["p01"],"completed_tutorials":[],"daily_scores":{},"workshop_puzzles":[],"free_decks":{}}"#,
+    )
+    .expect("write legacy v1.1.0 progress");
+
+    let storage = dir.storage();
+    let (progress, warn) = storage.load_progress();
+    assert!(warn.is_none(), "legacy v1.1.0 progress must load cleanly");
+    assert!(progress.solved_puzzles.contains("p01"));
+    assert_eq!(progress.named_decks.len(), NAMED_DECK_SLOTS);
+    assert!(progress.named_decks.iter().all(Option::is_none));
+    assert!(progress.active_draft.is_none());
+    assert!(progress.active_gauntlet.is_none());
+    assert_eq!(progress.draft_stats.runs_started, 0);
+    assert_eq!(progress.gauntlet_stats.best_streak, 0);
+}
+
+#[test]
+fn wave6_named_slots_gwd1_roundtrip_sort_filter_and_analytics() {
+    let dir = TestDir::new("gwt_test_w6_builder_ecosystem");
+    let mut app = test_app(&dir);
+    app.settings.free_mode = true;
+    app.deck_builder = DeckBuilderState::open(&app.career, &app.progress, true, &app.data);
+    app.screen = Screen::DeckBuilder;
+
+    // Select named slot #2 (index 1), switch to Monsters (has Crones muster risk in presets),
+    // clone official preset, rename, and save
+    let mo_idx = Faction::PLAYABLE
+        .iter()
+        .position(|&f| f == Faction::Monsters)
+        .expect("Monsters index");
+    app.handle_action(InputAction::SelectSlot(1));
+    assert_eq!(app.deck_builder.slot_idx, 1);
+    app.deck_builder.faction_idx = mo_idx;
+    app.deck_builder
+        .sync_for_mode(&app.career, &app.progress, true, &app.data);
+    app.handle_action(InputAction::QuickStart); // clone preset
+
+    let analytics = analyze_deck(&app.deck_builder.draft, &app.data.catalog);
+    assert!(analytics.unit_count >= 22);
+    assert!(analytics.total_base_strength > 0);
+    assert!(analytics.avg_unit_strength_x10 > 0);
+    assert!(
+        !analytics.muster_risks.is_empty(),
+        "Monsters preset should surface muster mulligan brick risks"
+    );
+
+    // Rename slot via button 5 + raw key input
+    app.deck_builder.focus_buttons = true;
+    app.deck_builder.button_cursor = 5;
+    app.handle_action(InputAction::Confirm);
+    assert!(matches!(
+        app.deck_builder.text_input,
+        DeckTextInput::RenameSlot(_)
+    ));
+    // Clear existing text with Backspace and type custom name
+    for _ in 0..24 {
+        app.handle_key_event(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+    }
+    for ch in "Eredin Swarm".chars() {
+        app.handle_key_event(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
+    }
+    app.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(!app.deck_builder.is_text_input_active());
+    assert_eq!(app.deck_builder.slot_name, "Eredin Swarm");
+    assert_eq!(
+        app.progress.named_decks[1]
+            .as_ref()
+            .map(|s| s.name.as_str()),
+        Some("Eredin Swarm")
+    );
+    assert!(app.progress.free_decks.contains_key(&Faction::Monsters));
+    assert!(
+        !app.storage.has_career_save(),
+        "named free slot save must never touch career.v1.json"
+    );
+
+    // QuickSetup exposes the saved named slot for Monsters
+    app.quick_setup.p1_faction_idx = mo_idx;
+    let quick_opts = app
+        .quick_setup
+        .deck_options(true, &app.data, &app.career, &app.progress);
+    let named_pos = quick_opts
+        .iter()
+        .position(|&c| c == QuickDeckChoice::NamedSlot(1))
+        .expect("NamedSlot(1) exposed in QuickSetup");
+    app.quick_setup.p1_preset_idx = named_pos;
+    assert!(
+        app.quick_setup
+            .preset_name(true, &app.data, &app.career, &app.progress, Locale::En)
+            .contains("Eredin Swarm")
+    );
+
+    // Smart Sort (StrengthDesc, Name) & Filter (Hero, Spy, SpecialWeather)
+    app.deck_builder.sort_mode = PoolSortMode::StrengthDesc;
+    let pool_str = app
+        .deck_builder
+        .available_pool(&app.career, true, &app.data, Locale::En);
+    for pair in pool_str.windows(2) {
+        let sa = app
+            .data
+            .catalog
+            .get(pair[0].0)
+            .map_or(0, |d| d.base_strength);
+        let sb = app
+            .data
+            .catalog
+            .get(pair[1].0)
+            .map_or(0, |d| d.base_strength);
+        assert!(sa >= sb, "StrengthDesc must sort descending");
+    }
+
+    app.deck_builder.filter_mode = PoolFilterMode::Hero;
+    let hero_pool = app
+        .deck_builder
+        .available_pool(&app.career, true, &app.data, Locale::En);
+    assert!(
+        hero_pool
+            .iter()
+            .all(|&(cid, _, _)| app.data.catalog.get(cid).is_some_and(|d| d.is_hero))
+    );
+
+    app.deck_builder.filter_mode = PoolFilterMode::SpecialWeather;
+    let sp_pool = app
+        .deck_builder
+        .available_pool(&app.career, true, &app.data, Locale::En);
+    assert!(sp_pool.iter().all(|&(cid, _, _)| {
+        app.data
+            .catalog
+            .get(cid)
+            .is_some_and(|d| d.is_special_or_weather())
+    }));
+    app.deck_builder.filter_mode = PoolFilterMode::All;
+
+    // Export gwd1: code (button 3) & OSC 52 check
+    app.deck_builder.focus_buttons = true;
+    app.deck_builder.button_cursor = 3;
+    app.handle_action(InputAction::Confirm);
+    let exported = app
+        .deck_builder
+        .last_export_code
+        .clone()
+        .expect("gwd1 export code populated");
+    assert!(exported.starts_with(DECK_CODE_PREFIX));
+    assert!(format_osc52_clipboard(&exported).starts_with("\x1b]52;c;"));
+    let decoded = decode_deck_code(&exported, &app.data.catalog).expect("valid gwd1 roundtrip");
+    assert_eq!(decoded.faction, Faction::Monsters);
+
+    // Import gwd1: code (button 4) while blocking stray clicks during text input
+    let mut terminal = Terminal::new(TestBackend::new(120, 40)).expect("terminal");
+    render_checked(&mut terminal, &mut app, "DeckBuilder before import");
+    let first_tab = app.deck_builder.hits.faction_tabs[0].0;
+    app.deck_builder.focus_buttons = true;
+    app.deck_builder.button_cursor = 4;
+    app.handle_action(InputAction::Confirm);
+    assert!(matches!(
+        app.deck_builder.text_input,
+        DeckTextInput::ImportCode(_)
+    ));
+    // Click on faction tab while in text input must be ignored
+    app.handle_mouse(mouse_at(MouseEventKind::Down(MouseButton::Left), first_tab));
+    assert!(app.deck_builder.is_text_input_active());
+    assert_eq!(app.deck_builder.faction(), Faction::Monsters);
+
+    for ch in exported.chars() {
+        app.handle_key_event(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
+    }
+    app.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(!app.deck_builder.is_text_input_active());
+    assert_eq!(app.deck_builder.draft.faction, decoded.faction);
+    assert_eq!(app.deck_builder.draft.leader, decoded.leader);
+
+    // Delete named slot #2 via Undo key in Free Mode
+    app.handle_action(InputAction::Undo);
+    assert!(app.progress.named_decks[1].is_none());
+    assert!(!app.storage.has_career_save());
+}
+
+#[test]
+fn wave6_tavern_draft_full_flow_match_settlement_and_resume() {
+    let dir = TestDir::new("gwt_test_w6_tavern_draft");
+    let mut app = test_app(&dir);
+    let career_before = app.career.clone();
+
+    // Enter Screen::Draft from PlayHub Battle tab item 3
+    app.screen = Screen::PlayHub;
+    app.play_hub.category = 0;
+    app.play_hub.cursor = 3;
+    app.handle_action(InputAction::Confirm);
+    assert_eq!(app.screen, Screen::Draft);
+
+    // Start new Draft run from Lobby
+    app.handle_action(InputAction::Confirm);
+    assert_eq!(app.progress.draft_stats.runs_started, 1);
+    assert_eq!(
+        app.progress.active_draft.as_ref().map(|d| d.phase),
+        Some(DraftPhase::PickFaction)
+    );
+
+    // Pick Faction -> Pick Leader -> 26 Card Picks
+    app.handle_action(InputAction::Confirm);
+    assert_eq!(
+        app.progress.active_draft.as_ref().map(|d| d.phase),
+        Some(DraftPhase::PickLeader)
+    );
+    app.handle_action(InputAction::Confirm);
+    assert_eq!(
+        app.progress.active_draft.as_ref().map(|d| d.phase),
+        Some(DraftPhase::PickCard)
+    );
+    for _ in 0..DRAFT_TOTAL_PICKS {
+        app.handle_action(InputAction::Confirm);
+    }
+
+    let draft_after_picks = app
+        .progress
+        .active_draft
+        .as_ref()
+        .expect("active draft after 26 picks");
+    assert!(matches!(
+        draft_after_picks.phase,
+        DraftPhase::ReadyForMatch | DraftPhase::InMatch
+    ));
+    let draft_deck = draft_after_picks.deck().expect("completed draft deck");
+    assert!(DeckValidator::validate(&draft_deck, &app.data.catalog, None).is_ok());
+    assert!(draft_after_picks.current_opponent_id.is_some());
+
+    // Breakpoint resume: persisted progress.v1.json reloads identical DraftSession
+    let (reloaded, warn) = app.storage.load_progress();
+    assert!(warn.is_none());
+    assert_eq!(reloaded.active_draft, app.progress.active_draft);
+
+    // Launch Draft match & settle without touching career.v1.json
+    app.draft_ui.focus_buttons = true;
+    app.draft_ui.button_cursor = 0;
+    app.handle_action(InputAction::Confirm);
+    assert_eq!(app.screen, Screen::Match);
+    assert!(matches!(
+        app.active_match.as_ref().map(|m| &m.context),
+        Some(MatchContext::DraftMatch)
+    ));
+
+    drive_active_match_to_completion(&mut app);
+    assert_eq!(
+        app.progress.draft_stats.total_wins + app.progress.draft_stats.total_losses,
+        1
+    );
+    assert_eq!(app.career, career_before);
+    assert!(
+        !app.storage.has_career_save(),
+        "Tavern Draft must never pollute career.v1.json"
+    );
+}
+
+#[test]
+fn wave6_tavern_gauntlet_streak_escalation_and_loss_termination() {
+    let dir = TestDir::new("gwt_test_w6_tavern_gauntlet");
+    let mut app = test_app(&dir);
+    let career_before = app.career.clone();
+
+    // Enter Screen::Gauntlet from PlayHub Battle tab item 4
+    app.screen = Screen::PlayHub;
+    app.play_hub.category = 0;
+    app.play_hub.cursor = 4;
+    app.handle_action(InputAction::Confirm);
+    assert_eq!(app.screen, Screen::Gauntlet);
+
+    // Pick first available legal deck & start Gauntlet
+    app.handle_action(InputAction::Confirm);
+    assert_eq!(app.progress.gauntlet_stats.runs_started, 1);
+    let active_g = app
+        .progress
+        .active_gauntlet
+        .as_ref()
+        .expect("active gauntlet");
+    assert!(active_g.active);
+    assert_eq!(active_g.current_tier(), NpcDifficulty::Novice);
+    assert!(active_g.current_opponent_id.is_some());
+
+    // Launch match & settle
+    app.handle_action(InputAction::Confirm);
+    assert_eq!(app.screen, Screen::Match);
+    assert!(matches!(
+        app.active_match.as_ref().map(|m| &m.context),
+        Some(MatchContext::GauntletMatch)
+    ));
+    drive_active_match_to_completion(&mut app);
+    assert_eq!(app.career, career_before);
+    assert!(
+        !app.storage.has_career_save(),
+        "Tavern Gauntlet must never pollute career.v1.json"
+    );
+
+    // Deterministic escalation + loss termination check via GauntletSession
+    let deck = app.data.presets[0].deck.clone();
+    let mut g = GauntletSession::start(999, deck, &app.data.catalog).expect("start gauntlet");
+    assert_eq!(g.current_tier(), NpcDifficulty::Novice);
+    assert!(g.next_opponent(&app.data.world).is_some());
+    assert!(g.record_match_result(true));
+    assert!(g.next_opponent(&app.data.world).is_some());
+    assert!(g.record_match_result(true));
+    assert_eq!(g.streak, 2);
+    assert_eq!(g.current_tier(), NpcDifficulty::Adept);
+    assert!(g.next_opponent(&app.data.world).is_some());
+    assert!(!g.record_match_result(false));
+    assert!(!g.active);
+}
+
+#[test]
+fn wave6_draft_and_gauntlet_headless_render_all_five_breakpoints() {
+    let dir = TestDir::new("gwt_test_w6_render_breakpoints");
+    let mut app = test_app(&dir);
+    app.settings.free_mode = true;
+    app.deck_builder = DeckBuilderState::open(&app.career, &app.progress, true, &app.data);
+
+    // Pre-build Draft fixtures for every phase
+    let draft_pick_faction = DraftSession::new(101);
+    let mut draft_pick_leader = DraftSession::new(101);
+    draft_pick_leader
+        .choose_faction(0, &app.data.catalog)
+        .expect("faction");
+    let mut draft_pick_card = draft_pick_leader.clone();
+    draft_pick_card
+        .choose_leader(0, &app.data.catalog)
+        .expect("leader");
+    let mut draft_ready = draft_pick_card.clone();
+    for _ in 0..DRAFT_TOTAL_PICKS {
+        draft_ready.choose_card(0, &app.data.catalog).expect("pick");
+    }
+    let _ = draft_ready.next_opponent(&app.data.world);
+    let mut draft_completed = draft_ready.clone();
+    for _ in 0..3 {
+        let _ = draft_completed.record_match_result(false);
+    }
+    assert_eq!(draft_completed.phase, DraftPhase::Completed);
+
+    let mut active_gauntlet =
+        GauntletSession::start(202, app.data.presets[0].deck.clone(), &app.data.catalog)
+            .expect("gauntlet");
+    let _ = active_gauntlet.next_opponent(&app.data.world);
+
+    for (w, h) in VIEWPORTS {
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("terminal");
+        for locale in [Locale::ZhCn, Locale::En] {
+            app.settings.locale = locale;
+
+            // Screen::Draft across every phase + abandon modal
+            app.screen = Screen::Draft;
+            app.progress.active_draft = None;
+            render_checked(&mut terminal, &mut app, "Draft Lobby");
+
+            app.progress.active_draft = Some(draft_pick_faction.clone());
+            render_checked(&mut terminal, &mut app, "Draft PickFaction");
+
+            app.progress.active_draft = Some(draft_pick_leader.clone());
+            render_checked(&mut terminal, &mut app, "Draft PickLeader");
+
+            app.progress.active_draft = Some(draft_pick_card.clone());
+            render_checked(&mut terminal, &mut app, "Draft PickCard");
+
+            app.progress.active_draft = Some(draft_ready.clone());
+            render_checked(&mut terminal, &mut app, "Draft ReadyForMatch");
+
+            app.draft_ui.confirm_abandon_open = true;
+            render_checked(&mut terminal, &mut app, "Draft Abandon Modal");
+            app.draft_ui.confirm_abandon_open = false;
+
+            app.progress.active_draft = Some(draft_completed.clone());
+            render_checked(&mut terminal, &mut app, "Draft Completed");
+
+            // Screen::Gauntlet lobby + active + abandon modal
+            app.screen = Screen::Gauntlet;
+            app.progress.active_gauntlet = None;
+            render_checked(&mut terminal, &mut app, "Gauntlet Lobby");
+
+            app.progress.active_gauntlet = Some(active_gauntlet.clone());
+            render_checked(&mut terminal, &mut app, "Gauntlet Active");
+
+            app.gauntlet_ui.confirm_abandon_open = true;
+            render_checked(&mut terminal, &mut app, "Gauntlet Abandon Modal");
+            app.gauntlet_ui.confirm_abandon_open = false;
+
+            // Screen::DeckBuilder Wave 6 states (Analytics, Rename, Import)
+            app.screen = Screen::DeckBuilder;
+            app.deck_builder.text_input = DeckTextInput::None;
+            render_checked(&mut terminal, &mut app, "DeckBuilder W6 Analytics");
+
+            app.deck_builder.text_input = DeckTextInput::RenameSlot("Northern Siege".into());
+            render_checked(&mut terminal, &mut app, "DeckBuilder W6 Rename");
+
+            app.deck_builder.text_input = DeckTextInput::ImportCode("gwd1:NR|1|10x3".into());
+            render_checked(&mut terminal, &mut app, "DeckBuilder W6 Import");
+            app.deck_builder.text_input = DeckTextInput::None;
+        }
+    }
+}
+
+#[test]
+fn wave7_mulligan_click_modal_and_bottom_hand_swaps_and_syncs_inspector() {
+    let dir = TestDir::new("gwt_test_w7_mulligan_clicks");
+    let mut app = test_app(&dir);
+    app.settings.locale = Locale::ZhCn;
+
+    // Find a deterministic seed where P1 starts in Opening Mulligan (remaining == 2)
+    let mut found = false;
+    for seed in 1u32..64 {
+        app.quick_setup.seed = seed;
+        app.launch_quick_match();
+        if let Some(session) = &app.active_match
+            && matches!(
+                session.state().pending_stack.last(),
+                Some(PendingEffect::Mulligan {
+                    side: Side::P1,
+                    remaining: 2,
+                    ..
+                })
+            )
+        {
+            found = true;
+            break;
+        }
+    }
+    assert!(found, "expected a seed where P1 enters opening Mulligan");
+
+    let mut terminal = Terminal::new(TestBackend::new(124, 40)).expect("L2 Mulligan terminal");
+    let frame_text = render_checked(&mut terminal, &mut app, "W7 Mulligan Portrait Modal");
+    assert!(
+        !frame_text.contains("不可打"),
+        "Mulligan hand bar must never display misleading red unplayable tag"
+    );
+
+    // Verify Mulligan modal cards render real Halfblock pixel portraits at L2
+    let (modal_item_1, hand_slot_0) = {
+        let session = app.active_match.as_ref().expect("match");
+        assert!(session.overlay_hits.modal_items.len() >= 2);
+        assert!(!session.field_hits.hand_slots.is_empty());
+        let first_modal_rect = session.overlay_hits.modal_items[0].0;
+        let buf = terminal.backend().buffer();
+        assert!(
+            (first_modal_rect.y..first_modal_rect.bottom()).any(|y| {
+                (first_modal_rect.x..first_modal_rect.right()).any(|x| {
+                    let cell = &buf[(x, y)];
+                    cell.symbol() == "▀"
+                        && matches!(cell.fg, Color::Rgb(..))
+                        && matches!(cell.bg, Color::Rgb(..))
+                })
+            }),
+            "Mulligan modal candidate card should render Halfblock portrait at L2"
+        );
+        (
+            session.overlay_hits.modal_items[1].0,
+            session.field_hits.hand_slots[0].0,
+        )
+    };
+
+    // Hover modal card #1 -> syncs modal_cursor & right inspector, then click swaps immediately!
+    app.handle_mouse(mouse_at(MouseEventKind::Moved, modal_item_1));
+    {
+        let session = app.active_match.as_ref().expect("match");
+        assert_eq!(session.modal_cursor, 1);
+        assert_eq!(session.inspected, Some(InspectedCard::HandIndex(1)));
+    }
+    app.handle_mouse(mouse_at(
+        MouseEventKind::Down(MouseButton::Left),
+        modal_item_1,
+    ));
+    {
+        let session = app.active_match.as_ref().expect("match");
+        assert!(
+            matches!(
+                session.state().pending_stack.last(),
+                Some(PendingEffect::Mulligan {
+                    side: Side::P1,
+                    remaining: 1,
+                    ..
+                })
+            ),
+            "clicking highlighted Mulligan modal card must immediately redraw (remaining 2 -> 1)"
+        );
+    }
+
+    // Re-render and click directly on bottom hand bar slot #0 to consume second Mulligan!
+    render_checked(&mut terminal, &mut app, "W7 Mulligan After First Swap");
+    app.handle_mouse(mouse_at(MouseEventKind::Moved, hand_slot_0));
+    assert_eq!(
+        app.active_match.as_ref().expect("match").inspected,
+        Some(InspectedCard::HandIndex(0))
+    );
+    app.handle_mouse(mouse_at(
+        MouseEventKind::Down(MouseButton::Left),
+        hand_slot_0,
+    ));
+    let still_p1_mulligan = matches!(
+        app.active_match
+            .as_ref()
+            .expect("match")
+            .state()
+            .pending_stack
+            .last(),
+        Some(PendingEffect::Mulligan { side: Side::P1, .. })
+    );
+    assert!(
+        !still_p1_mulligan,
+        "clicking highlighted bottom hand card must consume the 2nd Mulligan and finish P1 Mulligan"
+    );
+}
+
+#[test]
+fn wave7_banter_catalog_loads_all_entries_valid_in_four_locales() {
+    let dir = TestDir::new("gwt_test_w7_banter");
+    let mut app = test_app(&dir);
+    assert!(
+        app.data.banter.len() >= 24,
+        "banter.v1.json must cover at least 24 named NPCs, found {}",
+        app.data.banter.len()
+    );
+
+    for (npc_id, entry) in &app.data.banter {
+        assert!(
+            app.data.world.npc(npc_id).is_some(),
+            "banter npc_id '{npc_id}' missing from world.v1.json"
+        );
+        for locale in Locale::ALL {
+            for key in [&entry.opening_key, &entry.win_key, &entry.lose_key] {
+                let text = app
+                    .data
+                    .i18n
+                    .get_locale(locale, key)
+                    .unwrap_or_else(|| panic!("missing banter i18n key '{key}' in {locale:?}"));
+                assert!(!text.trim().is_empty(), "empty banter text for '{key}'");
+                assert!(
+                    text.chars().all(is_safe_ui_char),
+                    "unsafe UI char in banter '{key}': {text:?}"
+                );
+            }
+            assert!(app.data.npc_banter(locale, npc_id).is_some());
+        }
+    }
+
+    // Launching a match against a banter NPC injects opening quote cleanly
+    let sample_npc_id = app
+        .data
+        .banter
+        .keys()
+        .next()
+        .expect("at least one banter NPC")
+        .clone();
+    app.settings.free_mode = true;
+    app.launch_free_npc_match(&sample_npc_id, None);
+    let session = app.active_match.as_ref().expect("banter match");
+    assert!(!session.battle_log.is_empty());
+    assert!(session.status_hint.is_some());
+}
+
+#[test]
+fn wave7_coach_what_if_branch_launches_practice_match_without_polluting_career() {
+    let dir = TestDir::new("gwt_test_w7_what_if");
+    let mut app = test_app(&dir);
+    let career_before = app.career.clone();
+
+    let record = ReplayRecord::new(
+        1337,
+        [
+            app.data.presets[0].deck.clone(),
+            app.data.presets[2].deck.clone(),
+        ],
+        ReplayMetadata {
+            label: "What-If test".into(),
+            mode: "quick".into(),
+            opponent_id: None,
+            date: None,
+        },
+    );
+    let mut recorder = ReplayRecorder::new(record, &app.data.catalog).expect("replay");
+    let mut first_alt_action = None;
+    let mut first_ply = 0u32;
+    let mut first_actor = Side::P1;
+    for step_idx in 0..3 {
+        let actor = recorder.state().current_actor();
+        let legal = recorder.state().legal_actions(&app.data.catalog);
+        if step_idx == 0 {
+            first_actor = actor;
+            first_alt_action = Some(*legal.last().unwrap_or(&legal[0]));
+        }
+        let (step, _) = recorder
+            .apply_action(legal[0], &app.data.catalog)
+            .expect("apply replay move");
+        if step_idx == 0 {
+            first_ply = step.ply;
+        }
+    }
+    let rec = recorder.into_record();
+    let file_rel = app.storage.save_replay(&rec).expect("save replay");
+    app.replays_ui.refresh(&app.storage);
+    app.replays_ui.active = Some(ActiveReplayView {
+        file_rel,
+        player: ReplayPlayer::new(rec.clone(), &app.data.catalog).expect("open replay"),
+        scan_job: None,
+        report: Some(gwt_ai::CoachReport {
+            moves: vec![gwt_ai::CoachMoveFeedback {
+                ply: first_ply,
+                side: first_actor,
+                round: 1,
+                played_action: rec.steps[0].action,
+                recommended_action: first_alt_action.expect("alt action"),
+                played_win_prob: 0.45,
+                best_win_prob: 0.55,
+                wp_loss: 0.10,
+                ca_loss: 0.0,
+                rating: gwt_ai::CoachRating::Mistake,
+                tags: Vec::new(),
+                top_candidates: Vec::new(),
+            }],
+            p1_accuracy: 90.0,
+            p2_accuracy: 95.0,
+        }),
+        scan_error: None,
+    });
+    app.screen = Screen::ReplaysCoach;
+
+    // Press [W] to launch Coach What-If practice branch directly
+    app.handle_key_event(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
+    assert_eq!(app.screen, Screen::Match);
+    assert_eq!(app.match_return_screen, Screen::ReplaysCoach);
+    let session = app.active_match.as_ref().expect("what-if match");
+    assert!(matches!(
+        session.context,
+        MatchContext::WhatIfPractice { ply, .. } if ply == first_ply
+    ));
+    assert!(session.state().validate(&app.data.catalog).is_ok());
+
+    let mut terminal = Terminal::new(TestBackend::new(124, 40)).expect("what-if terminal");
+    render_checked(&mut terminal, &mut app, "W7 Coach What-If Practice");
+    assert_eq!(app.career, career_before);
+    assert!(!app.storage.has_career_save());
+}
+
+#[test]
+fn wave7_ai_spectate_controls_pause_step_speed_view_and_headless_render() {
+    let dir = TestDir::new("gwt_test_w7_spectate");
+    let mut app = test_app(&dir);
+    app.quick_setup.opponent = OpponentKind::AiSpectate;
+    app.quick_setup.cycle_spectate_diffs(true);
+    app.launch_quick_match();
+    assert_eq!(app.screen, Screen::Match);
+
+    {
+        let session = app.active_match.as_ref().expect("spectate match");
+        assert!(session.is_spectate());
+        assert!(!session.is_human_side(Side::P1));
+        assert!(!session.is_human_side(Side::P2));
+        assert!(!session.spectate_paused);
+        assert_eq!(session.viewer, Side::P1);
+    }
+
+    // [Space] pauses spectate, [N] budgets 1 step, [S] cycles AnimSpeed, [V] flips P1 <-> P2 view
+    app.handle_key_event(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
+    assert!(app.active_match.as_ref().expect("match").spectate_paused);
+
+    app.handle_key_event(KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE));
+    assert_eq!(
+        app.active_match
+            .as_ref()
+            .expect("match")
+            .spectate_step_budget,
+        1
+    );
+
+    let speed_before = app.settings.anim_speed;
+    app.handle_key_event(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE));
+    assert_ne!(app.settings.anim_speed, speed_before);
+
+    app.handle_key_event(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
+    assert_eq!(app.active_match.as_ref().expect("match").viewer, Side::P2);
+
+    // Headless zero-panic render across all 5 breakpoints
+    for (w, h) in VIEWPORTS {
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("spectate terminal");
+        render_checked(&mut terminal, &mut app, "W7 AI Spectate");
+    }
+}
+
+#[test]
+fn wave7_career_guide_jump_tournament_bracket_and_settlements_toggle_all_five_breakpoints() {
+    let dir = TestDir::new("gwt_test_w7_career_polish");
+    let mut app = test_app(&dir);
+    app.screen = Screen::Career;
+
+    // 1. Toggle 22-settlement dots via [V]
+    assert!(!app.career_ui.show_settlements);
+    app.handle_key_event(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
+    assert!(app.career_ui.show_settlements);
+
+    // 2. Miraculous Guide missing-card jump-to-source locates exact NPC or Shop row
+    app.career_ui.tab_idx = 2; // MiraculousGuide
+    app.career_ui.region_idx = 0; // White Orchard
+    let sources =
+        CareerUiState::missing_sources_for_region(0, &app.career, &app.data, Locale::ZhCn);
+    assert!(
+        !sources.is_empty(),
+        "starter career must have missing collectible sources in White Orchard"
+    );
+    app.career_ui.guide_source_cursor = 0;
+    app.handle_action(InputAction::Confirm);
+    assert!(
+        matches!(app.career_ui.tab(), CareerTab::WorldNpcs | CareerTab::Shop),
+        "Confirm on Miraculous Guide source must jump directly to NPC or Shop tab"
+    );
+
+    // 3. Render WorldNpcs (with 22 settlements), MiraculousGuide, and visual 4-Round Bracket Tree
+    // across all 5 breakpoints with zero panics / zero banned symbols / zero raw keys
+    for (w, h) in VIEWPORTS {
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("career terminal");
+        for locale in [Locale::ZhCn, Locale::En] {
+            app.settings.locale = locale;
+            app.career_ui.show_settlements = true;
+            for (idx, tab) in CareerTab::ALL.into_iter().enumerate() {
+                app.career_ui.tab_idx = idx;
+                render_checked(
+                    &mut terminal,
+                    &mut app,
+                    &format!("W7 Career {tab:?} (22 settlements ON)"),
+                );
+            }
         }
     }
 }

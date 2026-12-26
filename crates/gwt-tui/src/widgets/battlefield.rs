@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Responsive L0-L3 6-row Witcher 3 Gwent tactical battlefield renderer (`docs/06 §2`).
 //!
-//! - L3 (`W >= 152 && H >= 44`): 28-col HUD, 4-line rows, 38-col right inspector (`32x40` Halfblock), 6-line hand
-//! - L2 (`W >= 116 && H >= 36`): 22-col HUD, 3-line rows, 32-col right inspector (`16x20` Halfblock), 5-line hand
-//! - L1 (`W >= 96 && H >= 28`): 18-col HUD, 2-line rows, 24-col text inspector, 4-line hand
+//! - L3 (`W >= 152 && H >= 44`): 28-col HUD, 4-line rows, 38-col right inspector (`32x40` Halfblock), 8-line hand
+//! - L2 (`W >= 116 && H >= 36`): 22-col HUD, 3-line rows, 32-col right inspector (`16x20` Halfblock), 7-line hand
+//! - L1 (`W >= 96 && H >= 28`): 18-col HUD, 2-line rows, 24-col text inspector, 5-line hand
 //! - L0 (`W >= 80 && H >= 24`): 14-col HUD, 2-line rows, auto TextOnly degradation, 3-line hand
 //! - TooSmall (`W < 80 || H < 24`): centered safe resize prompt
 //!
@@ -11,19 +11,23 @@
 //! drifting suit/star symbols or Emoji, all truncation via `unicode-width`, full `BattlefieldHitMap`.
 
 use crate::data::{Data, Locale, pick4};
-use crate::input::PromptGlyphs;
-use crate::presenter::{PASS_HOLD_TARGET_MS, PassHoldState, Presenter};
-use crate::renderer::halfblock::{GraphicsMode, render_portrait_box};
+use crate::input::{PassConfirmMode, PromptGlyphs};
+use crate::presenter::{
+    AnimCue, CardLanding, PASS_HOLD_TARGET_MS, PassHoldState, Presenter, slot_label,
+};
+use crate::renderer::halfblock::{
+    GraphicsMode, SpriteBackdrop, render_portrait_box, render_sprite_halfblock,
+};
 use crate::renderer::sprite_loader::Sprites;
 use crate::theme::ThemePalette;
 use crate::widgets::button_bar::HitRect;
 use crate::widgets::{
-    draw_centered_text, draw_row_with_right_badge, draw_text_clipped, fill_rect,
+    centered_rect, draw_centered_text, draw_row_with_right_badge, draw_text_clipped, fill_rect,
     format_progress_bar, render_panel, render_panel_styled, truncate_ellipsis, wrap_text_width,
 };
 use gwt_core::{
-    BoardStrengthSummary, CardAbility, CardDef, CardInstance, CardStrengthBreakdown, CombatRow,
-    MatchState, PendingEffect, RowSlot, RowSlotKind, Side, WeatherKind,
+    BoardStrengthSummary, CardAbility, CardDef, CardDefId, CardInstance, CardStrengthBreakdown,
+    CombatRow, MatchState, PendingEffect, RowSlot, RowSlotKind, Side, WeatherKind,
 };
 use ratatui::{
     Frame,
@@ -31,6 +35,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
 };
+use unicode_width::UnicodeWidthStr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayoutTier {
@@ -84,9 +89,9 @@ impl LayoutTier {
 
     pub const fn hand_height(self) -> u16 {
         match self {
-            Self::L3 => 6,
-            Self::L2 => 5,
-            Self::L1 => 4,
+            Self::L3 => 8,
+            Self::L2 => 7,
+            Self::L1 => 5,
             Self::L0 => 3,
             Self::TooSmall => 0,
         }
@@ -94,8 +99,8 @@ impl LayoutTier {
 
     pub const fn weather_height(self) -> u16 {
         match self {
-            Self::L3 | Self::L2 => 3,
-            Self::L1 | Self::L0 => 2,
+            Self::L3 => 3,
+            Self::L2 | Self::L1 | Self::L0 => 2,
             Self::TooSmall => 0,
         }
     }
@@ -115,6 +120,7 @@ pub enum HudHoverTarget {
 #[derive(Debug, Default, Clone)]
 pub struct BattlefieldHitMap {
     pub hand_slots: Vec<(HitRect, usize)>,
+    pub hand_pages: Vec<(HitRect, usize)>,
     pub row_rects: Vec<(HitRect, Side, CombatRow)>,
     pub unit_rects: Vec<(HitRect, Side, CombatRow, usize)>,
     pub leader_btn: Option<HitRect>,
@@ -134,6 +140,11 @@ pub enum InspectedCard {
         slot: usize,
     },
     Leader(Side),
+    PlayedLeader(Side),
+    Played {
+        card: CardDefId,
+        landing: Option<CardLanding>,
+    },
 }
 
 /// Optional inline targeting highlight context during `ChooseAgileRow`, `ChooseRowSlot`, or `ChooseDecoyTarget`.
@@ -158,12 +169,14 @@ pub struct BattlefieldRenderCtx<'a> {
     pub theme: &'a ThemePalette,
     pub hand_cursor: usize,
     pub hand_scroll: usize,
+    pub pass_mode: PassConfirmMode,
     pub inspected: Option<InspectedCard>,
     pub hud_hover: Option<HudHoverTarget>,
     pub targeting: &'a InlineTargeting,
     pub presenter: &'a Presenter,
     pub pass_hold: &'a PassHoldState,
     pub ai_thinking_ms: Option<u64>,
+    pub ai_move_ready: bool,
     pub battle_log: &'a [String],
     pub status_hint: Option<&'a str>,
 }
@@ -183,16 +196,7 @@ pub fn render_battlefield(
     );
 
     // Vertical split: main tactical workspace + bottom hand strip
-    let hand_h = if ctx
-        .state
-        .pending_stack
-        .last()
-        .is_some_and(|p| matches!(p, PendingEffect::ChooseDiscardCards { .. }))
-    {
-        tier.hand_height().max(4)
-    } else {
-        tier.hand_height()
-    };
+    let hand_h = tier.hand_height();
 
     let main_and_hand = Layout::default()
         .direction(Direction::Vertical)
@@ -223,7 +227,7 @@ pub fn render_battlefield(
     if insp_w > 0 && cols.len() >= 3 {
         render_right_inspector(buf, cols[2], ctx, tier, ctx.graphics_mode);
     }
-    render_hand_bar(buf, main_and_hand[1], ctx, &mut hits);
+    render_hand_bar(buf, main_and_hand[1], ctx, tier, &mut hits);
 
     hits
 }
@@ -350,7 +354,7 @@ fn render_side_hud_box(
     }
 
     let mut y = inner.y;
-    let max_y = inner.y + inner.height;
+    let max_y = inner.bottom();
 
     // Line 1: Faction + total score badge
     if y < max_y {
@@ -380,22 +384,44 @@ fn render_side_hud_box(
 
     // Line 2: Rubies (gems) + Passed / Turn indicator
     if y < max_y {
+        let shatter = ctx
+            .presenter
+            .active
+            .as_ref()
+            .and_then(|anim| match &anim.cue {
+                AnimCue::RoundBanner { gems, .. } => Some((*gems, anim.flash_on())),
+                _ => None,
+            });
+        let gem_count = shatter.map_or(player.gems, |(gems, _)| gems.remaining[side.index()]);
         let mut x = inner.x;
         for g in 0..2u8 {
-            let alive = g < player.gems;
-            let sym = if alive { "● " } else { "○ " };
-            let col = if alive {
+            let alive = g < gem_count;
+            let cracking =
+                g == gem_count && shatter.is_some_and(|(gems, flash)| flash && gems.lost(side));
+            let glyph = if cracking {
+                "×"
+            } else if alive {
+                "●"
+            } else {
+                "○"
+            };
+            let sym = if tier == LayoutTier::L3 {
+                format!("[{glyph}] ")
+            } else {
+                format!("{glyph} ")
+            };
+            let col = if alive || cracking {
                 ctx.theme.ruby_alive
             } else {
                 ctx.theme.ruby_lost
             };
             buf.set_string(x, y, sym, Style::default().fg(col).bg(ctx.theme.panel_bg));
-            x += 2;
+            x += if tier == LayoutTier::L3 { 4 } else { 2 };
         }
         let status = if player.passed {
-            pick4(ctx.locale, "已放弃", "已放棄", "PASSED", "パス済")
+            pick4(ctx.locale, "[已放弃]", "[已放棄]", "[PASSED]", "[パス済]")
         } else if is_active {
-            if !is_viewer && ctx.ai_thinking_ms.is_some() {
+            if !is_viewer && (ctx.ai_thinking_ms.is_some() || ctx.ai_move_ready) {
                 pick4(ctx.locale, "思考中…", "思考中…", "THINKING…", "思考中…")
             } else {
                 pick4(ctx.locale, "行动中", "行動中", "ACTIVE", "行動中")
@@ -403,22 +429,18 @@ fn render_side_hud_box(
         } else {
             ""
         };
-        let status_color = if player.passed {
-            ctx.theme.debuff_red
-        } else {
-            ctx.theme.buff_green
-        };
-        draw_text_clipped(
-            buf,
-            inner,
-            x,
-            y,
-            status,
+        let status_style = if player.passed {
             Style::default()
-                .fg(status_color)
+                .fg(ctx.theme.text)
+                .bg(ctx.theme.debuff_red)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default()
+                .fg(ctx.theme.buff_green)
                 .bg(ctx.theme.panel_bg)
-                .add_modifier(Modifier::BOLD),
-        );
+                .add_modifier(Modifier::BOLD)
+        };
+        draw_text_clipped(buf, inner, x, y, status, status_style);
         y += 1;
     }
 
@@ -491,13 +513,41 @@ fn render_side_hud_box(
                 .fg(ctx.theme.text_dim)
                 .bg(ctx.theme.panel_bg)
         };
+        let show_sprite = tier == LayoutTier::L3
+            && ctx.graphics_mode == GraphicsMode::Halfblock
+            && inner.width >= 16
+            && max_y - y >= 6;
+        let leader_width = inner.width.saturating_sub(if show_sprite { 9 } else { 0 });
+        let leader_text = Rect::new(inner.x, y, leader_width, max_y - y);
+        if show_sprite && let Some(def) = ctx.data.catalog.get(player.leader) {
+            let (sprite, _) = ctx.sprites.card_or_fallback(&def.sprite_key, def.faction);
+            let portrait = render_panel_styled(
+                buf,
+                Rect::new(inner.right() - 8, y, 8, 5),
+                None,
+                ctx.theme.faction_dark(def.faction),
+                ctx.theme.hero_gold,
+                leader_hovered,
+                ctx.theme,
+            );
+            if let Some(sprite) = sprite {
+                render_sprite_halfblock(
+                    buf,
+                    portrait,
+                    sprite,
+                    SpriteBackdrop::Faction(def.faction),
+                    ctx.theme,
+                    true,
+                );
+            }
+        }
         if can_use || leader_hovered {
-            for cx in inner.x..(inner.x + inner.width) {
+            for cx in inner.x..leader_text.right() {
                 buf[(cx, y)].set_symbol(" ").set_style(l_style);
             }
         }
-        draw_text_clipped(buf, inner, inner.x, y, &leader_line, l_style);
-        let l_rect = Rect::new(inner.x, y, inner.width, 1);
+        draw_text_clipped(buf, leader_text, inner.x, y, &leader_line, l_style);
+        let l_rect = Rect::new(inner.x, y, inner.width, if show_sprite { 5 } else { 1 });
         if is_viewer {
             hits.leader_btn = Some(l_rect);
         } else {
@@ -518,7 +568,7 @@ fn render_side_hud_box(
             };
             draw_text_clipped(
                 buf,
-                inner,
+                leader_text,
                 inner.x,
                 y,
                 l_status,
@@ -535,12 +585,25 @@ fn render_side_hud_box(
     }
 
     // Opponent box: show legally observed enemy hand cards (Emhyr reveal / decoyed cards)
+    let known_inner = if tier == LayoutTier::L3
+        && ctx.graphics_mode == GraphicsMode::Halfblock
+        && inner.width >= 16
+    {
+        Rect::new(
+            inner.x,
+            inner.y,
+            inner.width.saturating_sub(9),
+            inner.height,
+        )
+    } else {
+        inner
+    };
     if !is_viewer && y < max_y {
         let viewer_known = &ctx.state.player(ctx.viewer).known_opponent_hand;
         if !viewer_known.is_empty() {
             draw_text_clipped(
                 buf,
-                inner,
+                known_inner,
                 inner.x,
                 y,
                 pick4(
@@ -560,7 +623,7 @@ fn render_side_hud_box(
                 let name = ctx.data.card_name_by_id(ctx.locale, inst.def_id);
                 draw_text_clipped(
                     buf,
-                    inner,
+                    known_inner,
                     inner.x,
                     y,
                     &format!(" - {name}"),
@@ -641,18 +704,18 @@ fn render_six_rows(
 ) {
     let weather_h = tier.weather_height();
     let rows_avail = area.height.saturating_sub(weather_h);
-    let per_row = (rows_avail / 6).max(2);
+    let row_h = |index| rows_avail / 6 + u16::from(index < rows_avail % 6);
 
     let splits = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(per_row),
-            Constraint::Length(per_row),
-            Constraint::Length(per_row),
+            Constraint::Length(row_h(0)),
+            Constraint::Length(row_h(1)),
+            Constraint::Length(row_h(2)),
             Constraint::Length(weather_h),
-            Constraint::Length(per_row),
-            Constraint::Length(per_row),
-            Constraint::Min(per_row),
+            Constraint::Length(row_h(3)),
+            Constraint::Length(row_h(4)),
+            Constraint::Length(row_h(5)),
         ])
         .split(area);
 
@@ -660,17 +723,19 @@ fn render_six_rows(
     let me = ctx.viewer;
 
     // Top 3 rows: Opponent Siege -> Ranged -> Close
-    render_combat_row(buf, splits[0], opp, CombatRow::Siege, false, ctx, hits);
-    render_combat_row(buf, splits[1], opp, CombatRow::Ranged, false, ctx, hits);
-    render_combat_row(buf, splits[2], opp, CombatRow::Close, false, ctx, hits);
+    render_combat_row(buf, splits[0], opp, CombatRow::Siege, ctx, tier, hits);
+    render_combat_row(buf, splits[1], opp, CombatRow::Ranged, ctx, tier, hits);
+    render_combat_row(buf, splits[2], opp, CombatRow::Close, ctx, tier, hits);
 
     // Center Weather Zone & Round / Score Diff strip
     render_weather_and_banner(buf, splits[3], ctx);
 
     // Bottom 3 rows: Viewer Close -> Ranged -> Siege
-    render_combat_row(buf, splits[4], me, CombatRow::Close, true, ctx, hits);
-    render_combat_row(buf, splits[5], me, CombatRow::Ranged, true, ctx, hits);
-    render_combat_row(buf, splits[6], me, CombatRow::Siege, true, ctx, hits);
+    render_combat_row(buf, splits[4], me, CombatRow::Close, ctx, tier, hits);
+    render_combat_row(buf, splits[5], me, CombatRow::Ranged, ctx, tier, hits);
+    render_combat_row(buf, splits[6], me, CombatRow::Siege, ctx, tier, hits);
+
+    render_event_banner(buf, area, ctx);
 }
 
 fn render_weather_and_banner(buf: &mut Buffer, area: Rect, ctx: &BattlefieldRenderCtx<'_>) {
@@ -737,7 +802,9 @@ fn render_weather_and_banner(buf: &mut Buffer, area: Rect, ctx: &BattlefieldRend
         .weather
         .iter()
         .any(|w| w.kind == WeatherKind::SkelligeStorm);
-    let weather_col = if weather_tags.is_empty() {
+    let weather_col = if let Some(tinted) = ctx.presenter.weather_tint() {
+        weather_tint_color(tinted, ctx.theme)
+    } else if weather_tags.is_empty() {
         ctx.theme.text
     } else if has_storm {
         ctx.theme.weather_storm
@@ -764,10 +831,21 @@ fn render_weather_and_banner(buf: &mut Buffer, area: Rect, ctx: &BattlefieldRend
     if area.height >= 2 {
         let msg = ctx
             .presenter
-            .banner_text(ctx.locale)
+            .active
+            .as_ref()
+            .map(|anim| anim.text.clone())
             .or_else(|| ctx.status_hint.map(ToOwned::to_owned))
             .unwrap_or_else(|| {
-                if let Some(ms) = ctx.ai_thinking_ms {
+                if ctx.ai_move_ready {
+                    pick4(
+                        ctx.locale,
+                        "对手即将行动",
+                        "對手即將行動",
+                        "Opponent is about to act",
+                        "相手がもうすぐ行動",
+                    )
+                    .to_owned()
+                } else if let Some(ms) = ctx.ai_thinking_ms {
                     format!(
                         "{} ({ms}ms)",
                         pick4(
@@ -822,8 +900,8 @@ fn render_combat_row(
     area: Rect,
     side: Side,
     row: CombatRow,
-    is_viewer: bool,
     ctx: &BattlefieldRenderCtx<'_>,
+    tier: LayoutTier,
     hits: &mut BattlefieldHitMap,
 ) {
     if area.width < 12 || area.height < 2 {
@@ -834,6 +912,7 @@ fn render_combat_row(
     let row_state = ctx.state.board.row(side, row);
     let row_sum = ctx.scores.row(side, row);
 
+    let is_viewer = side == ctx.viewer;
     let target_delta = if is_viewer {
         ctx.targeting
             .highlighted_rows
@@ -846,6 +925,7 @@ fn render_combat_row(
     let is_focused_target = is_viewer && ctx.targeting.focused_row == Some(row);
     let scorching = ctx.presenter.is_row_scorching(side, row);
     let anim_hl = ctx.presenter.is_row_highlighted(side, row);
+    let slot_sweep = ctx.presenter.row_slot_sweep(side, row, area.width);
 
     let mat_bg = if scorching {
         Color::Rgb(0x68, 0x1E, 0x14)
@@ -865,6 +945,11 @@ fn render_combat_row(
 
     let border_col = if scorching {
         ctx.theme.debuff_red
+    } else if let Some((_, kind)) = slot_sweep {
+        match kind {
+            RowSlotKind::Horn => ctx.theme.hero_gold,
+            RowSlotKind::Mardroeme => ctx.theme.buff_green,
+        }
     } else if is_focused_target {
         ctx.theme.hero_gold
     } else if target_delta.is_some() {
@@ -888,39 +973,91 @@ fn render_combat_row(
     };
     let title = if let Some(delta) = target_delta {
         let sign = if delta >= 0 { "+" } else { "" };
-        format!("{row_code} ({}) >> {sign}{delta} pts", row_sum.total)
+        format!(" {row_code} ({}) >> {sign}{delta} pts ", row_sum.total)
     } else {
-        format!("{row_code} [{}]", row_sum.total)
+        format!(" {row_code} [{}] ", row_sum.total)
     };
 
-    let inner = render_panel_styled(
-        buf,
-        area,
-        Some(&title),
-        mat_bg,
-        border_col,
-        is_focused_target || target_delta.is_some(),
-        ctx.theme,
+    // Compact 1-row top header + side frame (no redundant bottom border between adjacent rows),
+    // giving every combat row +1 vertical line so unit cards show crisp Halfblock portraits in L2/L3!
+    let double_row =
+        is_focused_target || target_delta.is_some() || scorching || slot_sweep.is_some();
+    let (tl, tr, hz, vt) = if double_row {
+        ("╔", "╗", "═", "║")
+    } else {
+        ("┌", "┐", "─", "│")
+    };
+    let b_style = Style::default().fg(border_col).bg(mat_bg);
+    fill_rect(buf, area, Style::default().fg(ctx.theme.text).bg(mat_bg));
+    buf[(area.x, area.y)].set_symbol(tl).set_style(b_style);
+    buf[(area.right() - 1, area.y)]
+        .set_symbol(tr)
+        .set_style(b_style);
+    for hx in (area.x + 1)..(area.right() - 1) {
+        buf[(hx, area.y)].set_symbol(hz).set_style(b_style);
+    }
+    for vy in (area.y + 1)..area.bottom() {
+        buf[(area.x, vy)].set_symbol(vt).set_style(b_style);
+        buf[(area.right() - 1, vy)]
+            .set_symbol(vt)
+            .set_style(b_style);
+    }
+    // Sweeping gold/emerald light beam across row header when Horn / Mardroeme is placed!
+    if let Some((sweep_col, kind)) = slot_sweep {
+        let sweep_fg = match kind {
+            RowSlotKind::Horn => ctx.theme.hero_gold,
+            RowSlotKind::Mardroeme => ctx.theme.buff_green,
+        };
+        let sweep_style = Style::default()
+            .fg(ctx.theme.bg)
+            .bg(sweep_fg)
+            .add_modifier(Modifier::BOLD);
+        let sx0 = area.x + sweep_col.saturating_sub(2);
+        let sx1 = (area.x + sweep_col + 3).min(area.right());
+        for sx in sx0..sx1 {
+            buf[(sx, area.y)].set_symbol("═").set_style(sweep_style);
+        }
+    }
+    let title_w = area.width.saturating_sub(4) as usize;
+    let clipped_title = truncate_ellipsis(&title, title_w);
+    buf.set_string(
+        area.x + 2,
+        area.y,
+        clipped_title,
+        Style::default()
+            .fg(if is_focused_target || target_delta.is_some() {
+                ctx.theme.hero_gold
+            } else if scorching {
+                ctx.theme.debuff_red
+            } else {
+                ctx.theme.accent
+            })
+            .bg(mat_bg)
+            .add_modifier(Modifier::BOLD),
+    );
+
+    let inner = Rect::new(
+        area.x + 1,
+        area.y + 1,
+        area.width.saturating_sub(2),
+        area.height.saturating_sub(1),
     );
     if inner.width < 8 || inner.height == 0 {
         return;
     }
 
-    // Left fixed Special Slot badge (7 cols): [HORN] / [MARD] / [ -- ]
-    let slot_w = 7u16.min(inner.width);
-    let slot_label = match row_state.slot {
-        Some(RowSlot::LeaderHorn) => "[L-2x]",
-        Some(RowSlot::Card {
-            slot_kind: RowSlotKind::Horn,
-            ..
-        }) => "[HORN]",
-        Some(RowSlot::Card {
-            slot_kind: RowSlotKind::Mardroeme,
-            ..
-        }) => "[MARD]",
-        None if row_sum.has_mardroeme => "[ERM!]",
-        None => "[ -- ]",
-    };
+    // Left Tactical Row Slot (Commander's Horn / Leader Horn / Mardroeme / Empty)
+    let active_slot = row_state.slot.is_some() || row_sum.has_mardroeme;
+    let slot_txt = row_state.slot.map_or_else(
+        || {
+            if row_sum.has_mardroeme {
+                pick4(ctx.locale, "致幻菌", "致幻菌", "Mard.", "マード")
+            } else {
+                pick4(ctx.locale, "空槽", "空槽", "Slot", "空枠")
+            }
+        },
+        |slot| slot_label(slot.kind(), matches!(slot, RowSlot::LeaderHorn), ctx.locale),
+    );
     let slot_col = if row_sum.has_row_horn {
         ctx.theme.hero_gold
     } else if row_sum.has_mardroeme {
@@ -928,130 +1065,513 @@ fn render_combat_row(
     } else {
         ctx.theme.text_dim
     };
-    draw_text_clipped(
-        buf,
-        inner,
-        inner.x,
-        inner.y,
-        slot_label,
-        Style::default()
-            .fg(slot_col)
-            .bg(mat_bg)
-            .add_modifier(Modifier::BOLD),
-    );
+    let slot_w = if matches!(tier, LayoutTier::L0 | LayoutTier::L1) {
+        7
+    } else {
+        9
+    }
+    .min(inner.width);
+    let slot_rect = Rect::new(inner.x, inner.y, slot_w, inner.height);
+    let slot_bg = if active_slot {
+        ctx.theme.panel_bg_alt
+    } else {
+        mat_bg
+    };
+    if slot_rect.height >= 3 && slot_rect.width >= 6 {
+        let slot_border = if slot_sweep.is_some() {
+            ctx.theme.hero_gold
+        } else if active_slot {
+            slot_col
+        } else {
+            ctx.theme.border_subtle
+        };
+        let slot_inner = render_panel_styled(
+            buf,
+            slot_rect,
+            None,
+            slot_bg,
+            slot_border,
+            active_slot || slot_sweep.is_some(),
+            ctx.theme,
+        );
+        let mid_y = slot_inner.y + slot_inner.height / 2;
+        draw_centered_text(
+            buf,
+            slot_inner,
+            mid_y,
+            slot_txt,
+            Style::default()
+                .fg(slot_col)
+                .bg(slot_bg)
+                .add_modifier(Modifier::BOLD),
+        );
+    } else {
+        fill_rect(buf, slot_rect, Style::default().fg(slot_col).bg(slot_bg));
+        draw_centered_text(
+            buf,
+            slot_rect,
+            slot_rect.y,
+            &format!("[{slot_txt}]"),
+            Style::default()
+                .fg(slot_col)
+                .bg(slot_bg)
+                .add_modifier(Modifier::BOLD),
+        );
+    }
 
-    // Remaining width: horizontal unit chips
-    let units_x = inner.x + slot_w + 1;
-    let units_w = inner.width.saturating_sub(slot_w + 1);
-    if units_w < 4 || row_sum.cards.is_empty() {
+    let units_x = slot_rect.right().saturating_add(1).min(inner.right());
+    let units_w = inner.right().saturating_sub(units_x);
+    if units_w == 0 || row_sum.cards.is_empty() {
         return;
     }
 
-    let n = row_sum.cards.len();
-    let chip_w = (units_w / (n as u16)).clamp(7, 15);
-    let mut cx = units_x;
+    let count = row_sum.cards.len();
+    let max_card_w: u16 = match tier {
+        LayoutTier::L3 => 20,
+        LayoutTier::L2 => 18,
+        LayoutTier::L1 => 15,
+        _ => 13,
+    };
+    let gap: u16 = if count > 1 && units_w >= (count as u16) * 10 {
+        1
+    } else {
+        0
+    };
+    let avail_w = units_w.saturating_sub(gap * count.saturating_sub(1) as u16);
+    let card_w = (avail_w / count as u16).min(max_card_w);
+    let active_landing = ctx.presenter.active_landing();
+    let mut x = units_x;
     for (slot_idx, brk) in row_sum.cards.iter().enumerate() {
-        if cx + 4 > units_x + units_w {
+        let remaining = inner.right().saturating_sub(x);
+        if remaining < 5 {
             break;
         }
-        let w = chip_w.min((units_x + units_w).saturating_sub(cx));
-        let chip_rect = Rect::new(cx, inner.y, w, inner.height);
-        hits.unit_rects.push((chip_rect, side, row, slot_idx));
-
+        let w = if card_w < 5 {
+            remaining.min(5)
+        } else {
+            card_w.min(remaining)
+        };
+        let card_rect = Rect::new(x, inner.y, w, inner.height);
+        hits.unit_rects.push((card_rect, side, row, slot_idx));
         let is_inspected = matches!(
             ctx.inspected,
-            Some(InspectedCard::BoardUnit {
-                side: s,
-                row: r,
-                slot
-            }) if s == side && r == row && slot == slot_idx
+            Some(InspectedCard::BoardUnit { side: s, row: r, slot })
+                if s == side && r == row && slot == slot_idx
         );
         let is_decoy_cand = is_viewer && ctx.targeting.decoy_targets.contains(&(row, slot_idx));
         let is_decoy_focus = is_viewer && ctx.targeting.focused_decoy == Some((row, slot_idx));
-
-        let chip_bg = if is_decoy_focus {
+        let landing_info = active_landing
+            .filter(|(l, _)| l.id == brk.instance_id && l.side == side && l.row == row);
+        let is_landing = landing_info.is_some();
+        let landing_flash = landing_info.is_some_and(|(_, flash)| flash);
+        let border = if landing_flash || brk.is_hero {
             ctx.theme.hero_gold
-        } else if is_decoy_cand || is_inspected {
-            ctx.theme.select_bg
-        } else {
-            ctx.theme.panel_bg
-        };
-
-        let str_color = if is_decoy_focus {
-            ctx.theme.bg
-        } else if brk.is_hero {
+        } else if scorching {
+            ctx.theme.debuff_red
+        } else if is_decoy_cand || is_decoy_focus {
             ctx.theme.hero_gold
+        } else if is_inspected {
+            ctx.theme.border_focus
+        } else if row_sum.weathered {
+            ctx.theme.weather_frost
         } else if brk.final_strength > brk.base {
             ctx.theme.buff_green
-        } else if brk.final_strength < brk.base {
-            ctx.theme.debuff_red
         } else {
-            ctx.theme.text
+            ctx.theme.faction_color(ctx.state.player(side).faction)
         };
+        let bg = if is_decoy_focus || is_inspected {
+            ctx.theme.select_bg
+        } else {
+            ctx.theme.faction_dark(ctx.state.player(side).faction)
+        };
+        let double_card = is_landing || brk.is_hero || is_inspected || is_decoy_focus || scorching;
+        render_unit_card(
+            buf,
+            card_rect,
+            *brk,
+            border,
+            bg,
+            double_card,
+            landing_info.and_then(|(l, _)| l.power),
+            ctx,
+        );
+        x = x.saturating_add(w + gap);
+    }
+}
 
-        let def = ctx.data.catalog.get(brk.def_id);
-        let name = ctx.data.card_name_by_id(ctx.locale, brk.def_id);
-        let badge = def.map(ability_short_badge).unwrap_or("");
+#[allow(clippy::too_many_arguments)]
+fn render_unit_card(
+    buf: &mut Buffer,
+    area: Rect,
+    brk: CardStrengthBreakdown,
+    border: Color,
+    bg: Color,
+    double_border: bool,
+    landing_power: Option<u16>,
+    ctx: &BattlefieldRenderCtx<'_>,
+) {
+    if area.width < 5 || area.height == 0 {
+        return;
+    }
+    let def = ctx.data.catalog.get(brk.def_id);
+    let name = ctx.data.card_name_by_id(ctx.locale, brk.def_id);
+    let short_tag = def.map(|d| card_ability_tag(d, ctx.locale)).unwrap_or("");
+    let score_color = if brk.is_hero {
+        ctx.theme.hero_gold
+    } else if brk.final_strength > brk.base {
+        ctx.theme.buff_green
+    } else if brk.final_strength < brk.base {
+        ctx.theme.debuff_red
+    } else {
+        ctx.theme.text
+    };
+    let str_pill = if brk.is_hero {
+        format!("★{}", brk.final_strength)
+    } else if brk.final_strength > brk.base {
+        format!("{}↑", brk.final_strength)
+    } else if brk.final_strength < brk.base {
+        format!("{}↓", brk.final_strength)
+    } else {
+        brk.final_strength.to_string()
+    };
 
-        // Clear chip background
-        for dy in 0..chip_rect.height {
-            for dx in 0..chip_rect.width {
-                buf[(chip_rect.x + dx, chip_rect.y + dy)]
-                    .set_symbol(" ")
-                    .set_style(Style::default().fg(ctx.theme.text).bg(chip_bg));
+    // Case 3: Ultra-compact 1–2 row chip (L0/L1 or very crowded row > 9 cards)
+    if area.height <= 2 || area.width < 8 {
+        fill_rect(buf, area, Style::default().fg(ctx.theme.text).bg(bg));
+        for y in area.y..area.bottom() {
+            buf[(area.x, y)]
+                .set_symbol("▎")
+                .set_style(Style::default().fg(border).bg(bg));
+        }
+        let body = Rect::new(
+            area.x + 1,
+            area.y,
+            area.width.saturating_sub(1),
+            area.height,
+        );
+        let top_txt = if short_tag.is_empty() {
+            str_pill
+        } else {
+            format!("{str_pill} {short_tag}")
+        };
+        draw_text_clipped(
+            buf,
+            body,
+            body.x,
+            body.y,
+            &top_txt,
+            Style::default()
+                .fg(score_color)
+                .bg(bg)
+                .add_modifier(Modifier::BOLD),
+        );
+        if body.height >= 2 {
+            draw_text_clipped(
+                buf,
+                body,
+                body.x,
+                body.y + 1,
+                &name,
+                Style::default().fg(ctx.theme.text_dim).bg(bg),
+            );
+        }
+        if let Some(power) = landing_power {
+            let pop = format!("+{power}");
+            let px = area.right().saturating_sub(pop.width() as u16);
+            draw_text_clipped(
+                buf,
+                area,
+                px,
+                area.y,
+                &pop,
+                Style::default()
+                    .fg(ctx.theme.bg)
+                    .bg(ctx.theme.hero_gold)
+                    .add_modifier(Modifier::BOLD),
+            );
+        }
+        return;
+    }
+
+    // Framed tactile unit card (`height >= 3 && width >= 8`)
+    let inner = render_panel_styled(buf, area, None, bg, border, double_border, ctx.theme);
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
+
+    // Case 1: Spacious Portrait Unit Card (`inner.height >= 2 && inner.width >= 10 && Halfblock`)
+    if inner.height >= 2
+        && inner.width >= 10
+        && ctx.graphics_mode == GraphicsMode::Halfblock
+        && let Some(card_def) = def
+    {
+        let portrait_w = if inner.width >= 15 { 6 } else { 4 };
+        let portrait = Rect::new(inner.x, inner.y, portrait_w, inner.height);
+        let (sprite, _) = ctx
+            .sprites
+            .card_or_fallback(&card_def.sprite_key, card_def.faction);
+        if let Some(sprite) = sprite {
+            render_sprite_halfblock(
+                buf,
+                portrait,
+                sprite,
+                SpriteBackdrop::Faction(card_def.faction),
+                ctx.theme,
+                true,
+            );
+        }
+        let dx = portrait.right().saturating_add(1).min(inner.right());
+        let detail = Rect::new(dx, inner.y, inner.right().saturating_sub(dx), inner.height);
+        if detail.width > 0 {
+            draw_row_with_right_badge(
+                buf,
+                Rect::new(detail.x, detail.y, detail.width, 1),
+                detail.x,
+                &str_pill,
+                Style::default()
+                    .fg(score_color)
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+                short_tag,
+                Style::default()
+                    .fg(ctx.theme.accent)
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD),
+            );
+            if detail.height >= 2 {
+                draw_text_clipped(
+                    buf,
+                    detail,
+                    detail.x,
+                    detail.y + 1,
+                    &name,
+                    Style::default().fg(ctx.theme.text).bg(bg),
+                );
+            }
+            if detail.height >= 3 {
+                let sub = if brk.is_hero {
+                    "HERO".to_owned()
+                } else if brk.final_strength != brk.base {
+                    format!("{}→{}", brk.base, brk.final_strength)
+                } else {
+                    card_def.faction.code().to_owned()
+                };
+                draw_text_clipped(
+                    buf,
+                    detail,
+                    detail.x,
+                    detail.y + 2,
+                    &sub,
+                    Style::default().fg(ctx.theme.text_dim).bg(bg),
+                );
             }
         }
-
-        // Top line of chip: strength + badge (+ inline short name if 1-line row)
-        let header = if brk.is_hero {
-            format!("★{}{badge}", brk.final_strength)
-        } else if brk.is_decoy {
-            "DEC".to_string()
-        } else {
-            format!("{}{badge}", brk.final_strength)
-        };
-        if chip_rect.height >= 2 {
-            draw_text_clipped(
-                buf,
-                chip_rect,
-                chip_rect.x,
-                chip_rect.y,
-                &header,
+    } else {
+        // Case 2: Medium Framed Card (top border embeds strength shield + badge; interior shows name)
+        let top_badge = format!(" {str_pill} ");
+        let bw = top_badge.width() as u16;
+        if area.width > bw + 2 {
+            buf.set_string(
+                area.x + 1,
+                area.y,
+                &top_badge,
                 Style::default()
-                    .fg(str_color)
-                    .bg(chip_bg)
-                    .add_modifier(Modifier::BOLD),
-            );
-            draw_text_clipped(
-                buf,
-                chip_rect,
-                chip_rect.x,
-                chip_rect.y + 1,
-                &name,
-                Style::default()
-                    .fg(if is_decoy_focus {
-                        ctx.theme.bg
-                    } else {
-                        ctx.theme.text_dim
-                    })
-                    .bg(chip_bg),
-            );
-        } else {
-            let compact = format!("{header} {name}");
-            draw_text_clipped(
-                buf,
-                chip_rect,
-                chip_rect.x,
-                chip_rect.y,
-                &compact,
-                Style::default()
-                    .fg(str_color)
-                    .bg(chip_bg)
+                    .fg(score_color)
+                    .bg(bg)
                     .add_modifier(Modifier::BOLD),
             );
         }
+        if !short_tag.is_empty() {
+            let tw = short_tag.width() as u16;
+            if area.width > bw + tw + 3 {
+                buf.set_string(
+                    area.right().saturating_sub(tw + 1),
+                    area.y,
+                    short_tag,
+                    Style::default()
+                        .fg(ctx.theme.accent)
+                        .bg(bg)
+                        .add_modifier(Modifier::BOLD),
+                );
+            }
+        }
+        draw_centered_text(
+            buf,
+            inner,
+            inner.y,
+            &truncate_ellipsis(&name, inner.width as usize),
+            Style::default().fg(ctx.theme.text).bg(bg),
+        );
+        if inner.height >= 2 && !short_tag.is_empty() {
+            draw_centered_text(
+                buf,
+                inner,
+                inner.y + 1,
+                short_tag,
+                Style::default().fg(ctx.theme.accent).bg(bg),
+            );
+        }
+    }
 
-        cx = cx.saturating_add(w + 1);
+    // Just-landed `+N` power burst badge on top-right corner of the card border!
+    if let Some(power) = landing_power {
+        let pop = format!("+{power}");
+        let pw = pop.width() as u16;
+        if area.width > pw + 2 {
+            buf.set_string(
+                area.right().saturating_sub(pw + 1),
+                area.y,
+                &pop,
+                Style::default()
+                    .fg(ctx.theme.bg)
+                    .bg(ctx.theme.hero_gold)
+                    .add_modifier(Modifier::BOLD),
+            );
+        }
+    }
+}
+
+fn render_event_banner(buf: &mut Buffer, field: Rect, ctx: &BattlefieldRenderCtx<'_>) {
+    let Some(anim) = &ctx.presenter.active else {
+        return;
+    };
+    let is_round = matches!(&anim.cue, AnimCue::RoundBanner { .. });
+    let extra_passives = match &anim.cue {
+        AnimCue::RoundBanner { passives, .. } => passives.len().min(2) as u16,
+        _ => 0,
+    };
+    let width = field.width.min(if is_round { 78 } else { 70 });
+    let height = if is_round {
+        (5 + extra_passives).min(field.height)
+    } else {
+        3.min(field.height)
+    };
+    if width < 16 || height < 2 {
+        return;
+    }
+    let area = centered_rect(field, width, height);
+    let border = match &anim.cue {
+        AnimCue::OpponentPassed | AnimCue::PlayerPassed | AnimCue::ScorchFlash { .. } => {
+            ctx.theme.debuff_red
+        }
+        AnimCue::RoundBanner { .. }
+        | AnimCue::LeaderActivated
+        | AnimCue::RowSlotPlaced {
+            kind: RowSlotKind::Horn,
+            ..
+        } => ctx.theme.hero_gold,
+        AnimCue::SpyDrawn | AnimCue::MedicRevived | AnimCue::RowSlotPlaced { .. } => {
+            ctx.theme.buff_green
+        }
+        AnimCue::WeatherTint { kind } => weather_tint_color(*kind, ctx.theme),
+        _ => ctx.theme.accent,
+    };
+    let inner = render_panel_styled(
+        buf,
+        area,
+        None,
+        ctx.theme.panel_bg_alt,
+        border,
+        true,
+        ctx.theme,
+    );
+    let color = if anim.flash_on() && matches!(&anim.cue, AnimCue::ScorchFlash { .. }) {
+        ctx.theme.debuff_red
+    } else if matches!(&anim.cue, AnimCue::OpponentPassed | AnimCue::PlayerPassed) {
+        if anim.flash_on() {
+            ctx.theme.hero_gold
+        } else {
+            ctx.theme.debuff_red
+        }
+    } else {
+        ctx.theme.hero_gold
+    };
+    draw_centered_text(
+        buf,
+        inner,
+        inner.y,
+        &anim.text,
+        Style::default()
+            .fg(color)
+            .bg(ctx.theme.panel_bg_alt)
+            .add_modifier(Modifier::BOLD),
+    );
+    if let AnimCue::RoundBanner { gems, passives } = &anim.cue {
+        let mut cur_y = inner.y + 1;
+        if cur_y < inner.bottom() {
+            let p1_gems = format_ruby_pair(gems.remaining[0]);
+            let p2_gems = format_ruby_pair(gems.remaining[1]);
+            let gem_line = format!("P1 {p1_gems}   vs   {p2_gems} P2");
+            draw_centered_text(
+                buf,
+                inner,
+                cur_y,
+                &gem_line,
+                Style::default()
+                    .fg(ctx.theme.ruby_alive)
+                    .bg(ctx.theme.panel_bg_alt)
+                    .add_modifier(Modifier::BOLD),
+            );
+            cur_y += 1;
+        }
+        let passive_limit = if inner.height > 2 {
+            inner.bottom().saturating_sub(1)
+        } else {
+            inner.bottom()
+        };
+        for passive in passives {
+            if cur_y >= passive_limit {
+                break;
+            }
+            draw_centered_text(
+                buf,
+                inner,
+                cur_y,
+                passive,
+                Style::default()
+                    .fg(ctx.theme.buff_green)
+                    .bg(ctx.theme.panel_bg_alt)
+                    .add_modifier(Modifier::BOLD),
+            );
+            cur_y += 1;
+        }
+        let skip = pick4(
+            ctx.locale,
+            "[任意键 / 点击继续]",
+            "[任意鍵 / 點擊繼續]",
+            "[Any key / Click to continue]",
+            "[キー / クリックで続行]",
+        );
+        if inner.height > 1 {
+            draw_text_clipped(
+                buf,
+                inner,
+                inner.right().saturating_sub(skip.width() as u16),
+                inner.bottom().saturating_sub(1),
+                skip,
+                Style::default()
+                    .fg(ctx.theme.text_dim)
+                    .bg(ctx.theme.panel_bg_alt),
+            );
+        }
+    }
+}
+
+fn format_ruby_pair(remaining: u8) -> &'static str {
+    match remaining {
+        2.. => "●●",
+        1 => "●○",
+        0 => "○○",
+    }
+}
+
+const fn weather_tint_color(kind: Option<WeatherKind>, theme: &ThemePalette) -> Color {
+    match kind {
+        Some(WeatherKind::Frost) => theme.weather_frost,
+        Some(WeatherKind::Fog) => theme.weather_fog,
+        Some(WeatherKind::Rain) => theme.weather_rain,
+        Some(WeatherKind::SkelligeStorm) => theme.weather_storm,
+        Some(WeatherKind::Clear) | None => theme.buff_green,
     }
 }
 
@@ -1062,19 +1582,28 @@ fn render_right_inspector(
     tier: LayoutTier,
     graphics_mode: GraphicsMode,
 ) {
-    let inner = render_panel(
-        buf,
-        area,
-        Some(pick4(
+    let is_opp_play = matches!(
+        ctx.inspected,
+        Some(InspectedCard::Played { .. } | InspectedCard::PlayedLeader(_))
+    );
+    let insp_title = if is_opp_play {
+        pick4(
+            ctx.locale,
+            "卡牌检视 [对手刚打出]",
+            "卡牌檢視 [對手剛打出]",
+            "Inspector [OPP PLAYED]",
+            "カード詳細 [相手の出札]",
+        )
+    } else {
+        pick4(
             ctx.locale,
             "卡牌检视器",
             "卡牌檢視器",
             "Card Inspector",
             "カード詳細",
-        )),
-        false,
-        ctx.theme,
-    );
+        )
+    };
+    let inner = render_panel(buf, area, Some(insp_title), is_opp_play, ctx.theme);
     if inner.width == 0 || inner.height == 0 {
         return;
     }
@@ -1323,144 +1852,499 @@ fn render_hand_bar(
     buf: &mut Buffer,
     area: Rect,
     ctx: &BattlefieldRenderCtx<'_>,
+    tier: LayoutTier,
     hits: &mut BattlefieldHitMap,
 ) {
     let hand = &ctx.state.player(ctx.viewer).hand;
-    let title = format!(
-        "{} ({})  {}",
-        pick4(ctx.locale, "手牌", "手牌", "Hand", "手札"),
-        hand.len(),
-        if let Some(PendingEffect::ChooseDiscardCards { remaining, .. }) =
-            ctx.state.pending_stack.last()
-        {
-            format!(
-                "[{} {remaining}]",
-                pick4(ctx.locale, "选择弃牌", "選擇棄牌", "Discard", "捨札選択")
-            )
-        } else {
-            String::new()
-        }
+    if area.width < 8 || area.height == 0 {
+        return;
+    }
+    fill_rect(
+        buf,
+        area,
+        Style::default().fg(ctx.theme.text).bg(ctx.theme.panel_bg),
     );
-
-    let inner = render_panel(buf, area, Some(&title), true, ctx.theme);
+    let div_style = Style::default().fg(ctx.theme.border).bg(ctx.theme.panel_bg);
+    for x in area.x..area.right() {
+        buf[(x, area.y)].set_symbol("─").set_style(div_style);
+    }
+    let title = format!(
+        " {} ({}) ",
+        pick4(ctx.locale, "手牌", "手牌", "Hand", "手札"),
+        hand.len()
+    );
+    draw_text_clipped(
+        buf,
+        area,
+        area.x + 1,
+        area.y,
+        &title,
+        Style::default()
+            .fg(ctx.theme.hero_gold)
+            .bg(ctx.theme.panel_bg)
+            .add_modifier(Modifier::BOLD),
+    );
+    let inner = Rect::new(
+        area.x + 1,
+        area.y + 1,
+        area.width.saturating_sub(2),
+        area.height.saturating_sub(1),
+    );
     if inner.width < 8 || inner.height == 0 {
         return;
     }
+
     if hand.is_empty() {
+        let leader_ready = ctx
+            .state
+            .leader_unavailable_reason(ctx.viewer, &ctx.data.catalog)
+            .is_none();
+        let (line1, line2) = if leader_ready {
+            (
+                if ctx.pass_mode.allows_modal() {
+                    pick4(
+                        ctx.locale,
+                        "手牌已空 — 按 [X] 发动领袖技能，或按 [P] / 长按 [Space] 结束本局",
+                        "手牌已空 — 按 [X] 發動領袖技能，或按 [P] / 長按 [Space] 結束本局",
+                        "Hand empty — press [X] for Leader ability, or [P] / hold [Space] to Pass",
+                        "手札なし — [X] で指導者を発動、[P] / [Space] 長押しでパス",
+                    )
+                } else {
+                    pick4(
+                        ctx.locale,
+                        "手牌已空 — 按 [X] 发动领袖技能，或长按 [Space] 结束本局",
+                        "手牌已空 — 按 [X] 發動領袖技能，或長按 [Space] 結束本局",
+                        "Hand empty — press [X] for Leader ability, or hold [Space] to Pass",
+                        "手札なし — [X] で指導者を発動、[Space] 長押しでパス",
+                    )
+                },
+                pick4(
+                    ctx.locale,
+                    "提示：也可直接点击左侧 HUD 的领袖按钮或放弃按钮",
+                    "提示：也可直接點擊左側 HUD 的領袖按鈕或放棄按鈕",
+                    "Tip: You can also click Leader or Pass directly on the left HUD",
+                    "ヒント：左HUDの指導者ボタンまたはパスボタンからも実行可能",
+                ),
+            )
+        } else {
+            (
+                pick4(
+                    ctx.locale,
+                    "手牌已空 — 领袖不可用，等待对手行动或小局结算",
+                    "手牌已空 — 領袖不可用，等待對手行動或小局結算",
+                    "Hand empty — Leader unavailable, awaiting opponent or round settlement",
+                    "手札なし — 指導者使用不可、相手の行動または決着を待機中",
+                ),
+                "",
+            )
+        };
+        let mid_y = inner.y + inner.height.saturating_sub(1) / 2;
         draw_centered_text(
             buf,
             inner,
-            inner.y,
-            pick4(
-                ctx.locale,
-                "手牌已空",
-                "手牌已空",
-                "No cards in hand",
-                "手札なし",
-            ),
+            mid_y.saturating_sub(u16::from(!line2.is_empty() && inner.height >= 3)),
+            line1,
             Style::default()
-                .fg(ctx.theme.text_dim)
-                .bg(ctx.theme.panel_bg),
+                .fg(if leader_ready {
+                    ctx.theme.hero_gold
+                } else {
+                    ctx.theme.text_dim
+                })
+                .bg(ctx.theme.panel_bg)
+                .add_modifier(Modifier::BOLD),
         );
+        if !line2.is_empty() && inner.height >= 2 {
+            let sub_y = (mid_y + u16::from(inner.height < 3)).min(inner.bottom() - 1);
+            draw_centered_text(
+                buf,
+                inner,
+                sub_y,
+                line2,
+                Style::default()
+                    .fg(ctx.theme.buff_green)
+                    .bg(ctx.theme.panel_bg),
+            );
+        }
         return;
     }
 
-    let slot_w = if inner.width >= 120 { 16u16 } else { 13u16 };
-    let visible = ((inner.width + 1) / (slot_w + 1)).max(1) as usize;
-    let mut scroll = ctx.hand_scroll.min(hand.len().saturating_sub(visible));
+    let slot_w: u16 = match tier {
+        LayoutTier::L3 => 14,
+        LayoutTier::L2 => 13,
+        LayoutTier::L1 => 12,
+        _ => 12,
+    };
+    let gap: u16 = if matches!(tier, LayoutTier::L2 | LayoutTier::L3) && inner.width >= 60 {
+        1
+    } else {
+        0
+    };
+    let page_chrome = 5u16;
+    let step_w = slot_w + gap;
+    let visible = (inner.width.saturating_sub(page_chrome) / step_w).max(1) as usize;
+    let page_count = hand.len().div_ceil(visible);
+    let mut scroll = (ctx.hand_scroll / visible) * visible;
+    scroll = scroll.min((page_count - 1) * visible);
     let clamped_cursor = ctx.hand_cursor.min(hand.len().saturating_sub(1));
-    if clamped_cursor < scroll {
-        scroll = clamped_cursor;
-    } else if clamped_cursor >= scroll + visible {
-        scroll = (clamped_cursor + 1).saturating_sub(visible);
+    if clamped_cursor < scroll || clamped_cursor >= scroll + visible {
+        scroll = (clamped_cursor / visible) * visible;
     }
 
-    let mut x = inner.x;
+    let page_badge = if page_count > 1 {
+        format!(" ◄ {}/{} ► ", scroll / visible + 1, page_count)
+    } else {
+        format!(" {}/{} ", scroll / visible + 1, page_count)
+    };
+    let pb_w = page_badge.width() as u16;
+    draw_text_clipped(
+        buf,
+        area,
+        area.right().saturating_sub(pb_w + 1),
+        area.y,
+        &page_badge,
+        Style::default()
+            .fg(if page_count > 1 {
+                ctx.theme.hero_gold
+            } else {
+                ctx.theme.text_dim
+            })
+            .bg(ctx.theme.panel_bg)
+            .add_modifier(Modifier::BOLD),
+    );
+
+    if tier == LayoutTier::L0 {
+        let cell_width = (inner.width.saturating_sub(4) / visible as u16).max(8);
+        if scroll > 0 {
+            let rect = Rect::new(inner.x, inner.y, 2, inner.height);
+            hits.hand_pages.push((rect, scroll.saturating_sub(visible)));
+            draw_centered_text(
+                buf,
+                rect,
+                inner.y,
+                "◄",
+                Style::default()
+                    .fg(ctx.theme.hero_gold)
+                    .bg(ctx.theme.panel_bg),
+            );
+        }
+        let mut x = inner.x + 2;
+        for (index, instance) in hand.iter().enumerate().skip(scroll).take(visible) {
+            let Some(def) = ctx.data.catalog.get(instance.def_id) else {
+                continue;
+            };
+            let width = cell_width.min(inner.right().saturating_sub(x + 2));
+            if width < 5 {
+                break;
+            }
+            let rect = Rect::new(x, inner.y, width, inner.height);
+            hits.hand_slots.push((rect, index));
+            let selected = index == ctx.hand_cursor;
+            let bg = if selected {
+                ctx.theme.select_bg
+            } else {
+                ctx.theme.faction_dark(def.faction)
+            };
+            let fg = if selected {
+                ctx.theme.hero_gold
+            } else {
+                ctx.theme.faction_color(def.faction)
+            };
+            fill_rect(buf, rect, Style::default().fg(ctx.theme.text).bg(bg));
+            let top = format!(
+                "{}{} {}",
+                if selected { "▸" } else { " " },
+                if def.is_hero {
+                    format!("★{}", def.base_strength)
+                } else {
+                    def.base_strength.to_string()
+                },
+                card_hand_tag(def, ctx.locale)
+            );
+            draw_text_clipped(
+                buf,
+                rect,
+                rect.x,
+                rect.y,
+                &top,
+                Style::default().fg(fg).bg(bg).add_modifier(Modifier::BOLD),
+            );
+            if rect.height >= 2 {
+                draw_text_clipped(
+                    buf,
+                    rect,
+                    rect.x + 1,
+                    rect.y + 1,
+                    &ctx.data.card_name(ctx.locale, def),
+                    Style::default().fg(ctx.theme.text).bg(bg),
+                );
+            }
+            x = x.saturating_add(width);
+        }
+        if scroll + visible < hand.len() {
+            let rect = Rect::new(inner.right().saturating_sub(2), inner.y, 2, inner.height);
+            hits.hand_pages.push((rect, scroll + visible));
+            draw_centered_text(
+                buf,
+                rect,
+                inner.y,
+                "►",
+                Style::default()
+                    .fg(ctx.theme.hero_gold)
+                    .bg(ctx.theme.panel_bg),
+            );
+        }
+        return;
+    }
+
+    let previous = Rect::new(inner.x, inner.y, 2, inner.height);
+    let next = Rect::new(inner.right().saturating_sub(2), inner.y, 2, inner.height);
+    if scroll > 0 {
+        hits.hand_pages
+            .push((previous, scroll.saturating_sub(visible)));
+        draw_centered_text(
+            buf,
+            previous,
+            inner.y + inner.height / 2,
+            "◄",
+            Style::default()
+                .fg(ctx.theme.hero_gold)
+                .bg(ctx.theme.panel_bg)
+                .add_modifier(Modifier::BOLD),
+        );
+    }
+
+    let slice_count = hand.len().saturating_sub(scroll).min(visible);
+    let total_cards_w =
+        (slice_count as u16) * slot_w + (slice_count.saturating_sub(1) as u16) * gap;
+    let usable_w = inner.width.saturating_sub(4);
+    let start_x = inner.x + 2 + usable_w.saturating_sub(total_cards_w) / 2;
+    let can_lift = inner.height >= 4;
+    let card_h = if can_lift {
+        inner.height - 1
+    } else {
+        inner.height
+    };
+
+    let is_mulligan = matches!(
+        ctx.state.pending_stack.last(),
+        Some(PendingEffect::Mulligan { side, .. }) if *side == ctx.viewer
+    );
+
+    let mut x = start_x;
     for (vis_idx, inst) in hand.iter().enumerate().skip(scroll).take(visible) {
-        if x + 6 > inner.x + inner.width {
+        let w = slot_w.min(inner.right().saturating_sub(x + 2));
+        if w < 7 {
             break;
         }
-        let w = slot_w.min((inner.x + inner.width).saturating_sub(x));
-        let card_rect = Rect::new(x, inner.y, w, inner.height);
-        hits.hand_slots.push((card_rect, vis_idx));
+        let raised =
+            vis_idx == ctx.hand_cursor || ctx.inspected == Some(InspectedCard::HandIndex(vis_idx));
+        // Hit rect covers full vertical slot so lifting does not cause hover jitter
+        let hit_rect = Rect::new(x, inner.y, w, inner.height);
+        hits.hand_slots.push((hit_rect, vis_idx));
 
-        let selected = vis_idx == ctx.hand_cursor;
+        let card_y = if can_lift && !raised {
+            inner.y + 1
+        } else {
+            inner.y
+        };
+        let card_rect = Rect::new(x, card_y, w, card_h);
         let def = ctx.data.catalog.get(inst.def_id);
         let playable = is_hand_card_playable(ctx.state, ctx.viewer, inst, def, &ctx.data.catalog);
 
-        let bg = if selected {
-            ctx.theme.select_bg
-        } else {
-            ctx.theme.panel_bg_alt
-        };
-        let fg = if !playable {
-            ctx.theme.text_dim
-        } else if def.is_some_and(|d| d.is_hero) {
-            ctx.theme.hero_gold
-        } else if selected {
-            ctx.theme.select_fg
-        } else {
-            ctx.theme.text
-        };
+        render_hand_card(
+            buf,
+            card_rect,
+            inst.def_id,
+            playable,
+            raised,
+            tier != LayoutTier::L1,
+            ctx,
+        );
 
-        fill_rect(buf, card_rect, Style::default().fg(fg).bg(bg));
-
-        let name = ctx.data.card_name_by_id(ctx.locale, inst.def_id);
-        let top = match def {
-            Some(d) if d.is_hero => format!("★{} {}", d.base_strength, row_short(d)),
-            Some(d) if d.is_unit() => {
-                format!(
-                    "{}{} {}",
-                    d.base_strength,
-                    ability_short_badge(d),
-                    row_short(d)
-                )
-            }
-            Some(d) => format!("[{}]", ability_short_badge(d)),
-            None => "?".into(),
-        };
-
-        let marker = if selected { "▸" } else { " " };
-        if card_rect.height >= 2 {
-            draw_text_clipped(
-                buf,
-                card_rect,
-                card_rect.x,
-                card_rect.y,
-                &format!("{marker}{top}"),
-                Style::default().fg(fg).bg(bg).add_modifier(Modifier::BOLD),
-            );
-            draw_text_clipped(
-                buf,
-                card_rect,
-                card_rect.x + 1,
-                card_rect.y + 1,
-                &truncate_ellipsis(&name, card_rect.width.saturating_sub(1) as usize),
-                Style::default().fg(fg).bg(bg),
-            );
-            if card_rect.height >= 3 && !playable {
-                draw_text_clipped(
+        // Tactile lift anchor tag directly underneath the raised card
+        if can_lift && raised {
+            let tag_y = card_rect.bottom();
+            if tag_y < inner.bottom() {
+                let (tag, col) = if is_mulligan {
+                    (
+                        pick4(ctx.locale, "▲ 点击换牌", "▲ 點擊換牌", "▲ Swap", "▲ 交換"),
+                        ctx.theme.hero_gold,
+                    )
+                } else if playable {
+                    (
+                        pick4(ctx.locale, "▲ 选中", "▲ 選中", "▲ PLAY", "▲ 選択"),
+                        ctx.theme.hero_gold,
+                    )
+                } else {
+                    (
+                        pick4(ctx.locale, "▲ 不可打", "▲ 不可打", "▲ LOCK", "▲ 不可"),
+                        ctx.theme.debuff_red,
+                    )
+                };
+                draw_centered_text(
                     buf,
-                    card_rect,
-                    card_rect.x + 1,
-                    card_rect.y + 2,
-                    pick4(ctx.locale, "不可打出", "不可打出", "Locked", "使用不可"),
-                    Style::default().fg(ctx.theme.debuff_red).bg(bg),
+                    Rect::new(x, tag_y, w, 1),
+                    tag_y,
+                    tag,
+                    Style::default()
+                        .fg(col)
+                        .bg(ctx.theme.panel_bg)
+                        .add_modifier(Modifier::BOLD),
                 );
             }
-        } else {
-            draw_text_clipped(
+        }
+        x = x.saturating_add(w + gap);
+    }
+
+    if scroll + visible < hand.len() {
+        hits.hand_pages.push((next, scroll + visible));
+        draw_centered_text(
+            buf,
+            next,
+            inner.y + inner.height / 2,
+            "►",
+            Style::default()
+                .fg(ctx.theme.hero_gold)
+                .bg(ctx.theme.panel_bg)
+                .add_modifier(Modifier::BOLD),
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_hand_card(
+    buf: &mut Buffer,
+    area: Rect,
+    id: CardDefId,
+    playable: bool,
+    raised: bool,
+    allow_portrait: bool,
+    ctx: &BattlefieldRenderCtx<'_>,
+) {
+    if area.width < 7 || area.height < 3 {
+        return;
+    }
+    let Some(def) = ctx.data.catalog.get(id) else {
+        return;
+    };
+    let name = ctx.data.card_name(ctx.locale, def);
+    let gold = def.is_hero;
+    let border = if raised || gold {
+        ctx.theme.hero_gold
+    } else {
+        ctx.theme.faction_color(def.faction)
+    };
+    let dark_bg = ctx.theme.faction_dark(def.faction);
+    let card_bg = if raised { ctx.theme.select_bg } else { dark_bg };
+
+    // Framed entity card: raised uses bright double-line `╔═╗║╚═╝`, unselected uses crisp `┌─┐│└─┘`
+    let card = render_panel_styled(buf, area, None, card_bg, border, raised, ctx.theme);
+    if card.width == 0 || card.height == 0 {
+        return;
+    }
+
+    // Embed Strength Shield (left) + localized Row/Ability Tag (right) directly on the top border
+    // so the ENTIRE interior belongs to the 16x20 Halfblock portrait + bottom dark nameplate!
+    let (shield, shield_col) = if gold {
+        (format!("★{}", def.base_strength), ctx.theme.hero_gold)
+    } else if def.is_unit() {
+        (
+            format!("{}", def.base_strength),
+            if playable {
+                ctx.theme.text
+            } else {
+                ctx.theme.text_dim
+            },
+        )
+    } else {
+        (
+            card_special_icon(def, ctx.locale).to_owned(),
+            if playable {
+                ctx.theme.accent
+            } else {
+                ctx.theme.text_dim
+            },
+        )
+    };
+    let shield_pill = format!(" {shield} ");
+    let sw = shield_pill.width() as u16;
+    if area.width > sw + 2 {
+        buf.set_string(
+            area.x + 1,
+            area.y,
+            &shield_pill,
+            Style::default()
+                .fg(shield_col)
+                .bg(dark_bg)
+                .add_modifier(Modifier::BOLD),
+        );
+    }
+    let tag = card_hand_tag(def, ctx.locale);
+    let tw = tag.width() as u16;
+    if !tag.is_empty() && area.width > sw + tw + 2 {
+        buf.set_string(
+            area.right().saturating_sub(tw + 1),
+            area.y,
+            tag,
+            Style::default()
+                .fg(card_tag_color(def, ctx.theme))
+                .bg(dark_bg)
+                .add_modifier(Modifier::BOLD),
+        );
+    }
+
+    // Center: 16x20 pixel portrait (3 full rows = 6px in L3, 2 full rows = 4px in L2!)
+    if card.height >= 3 {
+        let portrait = Rect::new(card.x, card.y, card.width, card.height - 1);
+        if allow_portrait
+            && ctx.graphics_mode == GraphicsMode::Halfblock
+            && let Some(sprite) = ctx.sprites.card_or_fallback(&def.sprite_key, def.faction).0
+        {
+            render_sprite_halfblock(
                 buf,
-                card_rect,
-                card_rect.x,
-                card_rect.y,
-                &format!("{marker}{top} {name}"),
-                Style::default().fg(fg).bg(bg),
+                portrait,
+                sprite,
+                SpriteBackdrop::Faction(def.faction),
+                ctx.theme,
+                true,
+            );
+        } else {
+            let mid_y = portrait.y + portrait.height / 2;
+            draw_centered_text(
+                buf,
+                portrait,
+                mid_y,
+                &format!("[{}]", def.faction.code()),
+                Style::default()
+                    .fg(ctx.theme.faction_color(def.faction))
+                    .bg(card_bg)
+                    .add_modifier(Modifier::BOLD),
             );
         }
-
-        x = x.saturating_add(w + 1);
     }
+
+    // Bottom 1-row dark matte nameplate with centered card name (direct Buffer write, zero white bars!)
+    let label_y = card.bottom().saturating_sub(1);
+    let label_style = Style::default()
+        .fg(if !playable {
+            ctx.theme.text_dim
+        } else if gold {
+            ctx.theme.hero_gold
+        } else {
+            ctx.theme.text
+        })
+        .bg(dark_bg)
+        .add_modifier(Modifier::BOLD);
+    for x in card.x..card.right() {
+        buf[(x, label_y)].set_symbol(" ").set_style(label_style);
+    }
+    draw_centered_text(
+        buf,
+        card,
+        label_y,
+        &truncate_ellipsis(&name, card.width as usize),
+        label_style,
+    );
 }
 
 fn resolve_inspected_card<'a>(
@@ -1481,9 +2365,20 @@ fn resolve_inspected_card<'a>(
                 .and_then(|c| ctx.data.catalog.get(c.def_id));
             (def, None)
         }
-        Some(InspectedCard::Leader(side)) => {
+        Some(InspectedCard::Leader(side) | InspectedCard::PlayedLeader(side)) => {
             let lid = ctx.state.player(side).leader;
             (ctx.data.catalog.get(lid), None)
+        }
+        Some(InspectedCard::Played { card, landing }) => {
+            let brk = landing.and_then(|l| {
+                ctx.scores
+                    .row(l.side, l.row)
+                    .cards
+                    .iter()
+                    .find(|entry| entry.instance_id == l.id)
+                    .copied()
+            });
+            (ctx.data.catalog.get(card), brk)
         }
         None => {
             let def = ctx
@@ -1506,7 +2401,8 @@ fn is_hand_card_playable(
 ) -> bool {
     if matches!(
         state.pending_stack.last(),
-        Some(PendingEffect::ChooseDiscardCards { side, .. }) if *side == viewer
+        Some(PendingEffect::ChooseDiscardCards { side, .. } | PendingEffect::Mulligan { side, .. })
+            if *side == viewer
     ) {
         return true;
     }
@@ -1530,20 +2426,7 @@ fn is_hand_card_playable(
     true
 }
 
-fn row_short(def: &CardDef) -> &'static str {
-    if def.is_agile() {
-        "C/R"
-    } else {
-        match def.rows.first() {
-            Some(CombatRow::Close) => "C",
-            Some(CombatRow::Ranged) => "R",
-            Some(CombatRow::Siege) => "S",
-            None => "SP",
-        }
-    }
-}
-
-pub fn ability_short_badge(def: &CardDef) -> &'static str {
+fn card_ability_tag(def: &CardDef, locale: Locale) -> &'static str {
     let Some(ab) = def
         .abilities
         .iter()
@@ -1553,19 +2436,92 @@ pub fn ability_short_badge(def: &CardDef) -> &'static str {
         return "";
     };
     match ab {
-        CardAbility::Spy => "[S]",
-        CardAbility::Medic => "[M]",
-        CardAbility::TightBond(_) => "[B]",
-        CardAbility::MoraleBoost => "[+]",
-        CardAbility::Muster(_) => "[»]",
-        CardAbility::ScorchGlobal | CardAbility::ScorchRow(_) => "[!]",
-        CardAbility::UnitHorn | CardAbility::RowHorn => "[2x]",
-        CardAbility::UnitMardroeme | CardAbility::RowMardroeme => "[MR]",
-        CardAbility::Decoy => "[DC]",
-        CardAbility::Avenger(_) => "[AV]",
-        CardAbility::Berserker(_) => "[BK]",
-        CardAbility::Weather(_) => "[WT]",
-        CardAbility::Agile => "[AG]",
-        CardAbility::Leader(_) => "[LD]",
+        CardAbility::Spy => pick4(locale, "间谍", "間諜", "SPY", "密偵"),
+        CardAbility::Medic => pick4(locale, "医", "醫", "MED", "医"),
+        CardAbility::TightBond(_) => pick4(locale, "同袍", "同袍", "BND", "絆"),
+        CardAbility::MoraleBoost => pick4(locale, "士气", "士氣", "MOR", "士気"),
+        CardAbility::Muster(_) => pick4(locale, "集结", "集結", "MST", "招集"),
+        CardAbility::ScorchGlobal | CardAbility::ScorchRow(_) => {
+            pick4(locale, "灼烧", "灼燒", "SCR", "焦土")
+        }
+        CardAbility::UnitHorn | CardAbility::RowHorn => pick4(locale, "号角", "號角", "2×", "角笛"),
+        CardAbility::UnitMardroeme | CardAbility::RowMardroeme => {
+            pick4(locale, "菌", "菌", "MRD", "菌")
+        }
+        CardAbility::Decoy => pick4(locale, "诱饵", "誘餌", "DEC", "囮"),
+        CardAbility::Avenger(_) => pick4(locale, "复仇", "復仇", "AVG", "復讐"),
+        CardAbility::Berserker(_) => pick4(locale, "狂战", "狂戰", "BSK", "狂戦"),
+        CardAbility::Weather(WeatherKind::Frost) => pick4(locale, "冰霜", "冰霜", "FRST", "霜"),
+        CardAbility::Weather(WeatherKind::Fog) => pick4(locale, "浓雾", "濃霧", "FOG", "霧"),
+        CardAbility::Weather(WeatherKind::Rain) => pick4(locale, "暴雨", "暴雨", "RAIN", "雨"),
+        CardAbility::Weather(WeatherKind::SkelligeStorm) => {
+            pick4(locale, "风暴", "風暴", "STRM", "嵐")
+        }
+        CardAbility::Weather(WeatherKind::Clear) => pick4(locale, "晴天", "晴天", "CLR", "晴"),
+        CardAbility::Agile => pick4(locale, "灵", "靈", "AGL", "機"),
+        CardAbility::Leader(_) => pick4(locale, "领袖", "領袖", "LDR", "指導"),
     }
+}
+
+pub(crate) fn card_hand_tag(def: &CardDef, locale: Locale) -> &'static str {
+    let ab = card_ability_tag(def, locale);
+    if !ab.is_empty() {
+        return ab;
+    }
+    if def.is_agile() {
+        return pick4(locale, "灵", "靈", "C/R", "機");
+    }
+    match def.rows.first() {
+        Some(CombatRow::Close) => pick4(locale, "近", "近", "C", "近"),
+        Some(CombatRow::Ranged) => pick4(locale, "远", "遠", "R", "間"),
+        Some(CombatRow::Siege) => pick4(locale, "攻", "攻", "S", "攻"),
+        None => pick4(locale, "特", "特", "SP", "特"),
+    }
+}
+
+fn card_special_icon(def: &CardDef, locale: Locale) -> &'static str {
+    for ab in &def.abilities {
+        match ab {
+            CardAbility::Weather(WeatherKind::Frost) => {
+                return pick4(locale, "霜", "霜", "FR", "霜");
+            }
+            CardAbility::Weather(WeatherKind::Fog) => {
+                return pick4(locale, "雾", "霧", "FG", "霧");
+            }
+            CardAbility::Weather(WeatherKind::Rain) => {
+                return pick4(locale, "雨", "雨", "RN", "雨");
+            }
+            CardAbility::Weather(WeatherKind::SkelligeStorm) => {
+                return pick4(locale, "岚", "嵐", "ST", "嵐");
+            }
+            CardAbility::Weather(WeatherKind::Clear) => {
+                return pick4(locale, "晴", "晴", "CL", "晴");
+            }
+            CardAbility::RowHorn => return "2×",
+            CardAbility::RowMardroeme => return pick4(locale, "菌", "菌", "MR", "菌"),
+            CardAbility::ScorchGlobal => return pick4(locale, "焰", "焰", "SC", "炎"),
+            CardAbility::Decoy => return pick4(locale, "饵", "餌", "DC", "囮"),
+            _ => {}
+        }
+    }
+    "SP"
+}
+
+pub(crate) fn card_tag_color(def: &CardDef, theme: &ThemePalette) -> Color {
+    for ab in &def.abilities {
+        match ab {
+            CardAbility::Spy => return theme.hero_gold,
+            CardAbility::Medic | CardAbility::UnitHorn | CardAbility::RowHorn => {
+                return theme.buff_green;
+            }
+            CardAbility::ScorchGlobal | CardAbility::ScorchRow(_) => return theme.debuff_red,
+            CardAbility::Weather(WeatherKind::Frost) => return theme.weather_frost,
+            CardAbility::Weather(WeatherKind::Fog) => return theme.weather_fog,
+            CardAbility::Weather(WeatherKind::Rain) => return theme.weather_rain,
+            CardAbility::Weather(WeatherKind::SkelligeStorm) => return theme.weather_storm,
+            CardAbility::Weather(WeatherKind::Clear) => return theme.buff_green,
+            _ => {}
+        }
+    }
+    theme.accent
 }

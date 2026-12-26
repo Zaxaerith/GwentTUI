@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "npc_id": "wo_aldert_geert",
+      "opening_key": "banter.wo_aldert_geert.opening",
+      "win_key": "banter.wo_aldert_geert.win",
+      "lose_key": "banter.wo_aldert_geert.lose"
+    },
+    {
+      "npc_id": "vz_nilfgaardian_nobleman",
+      "opening_key": "banter.vz_nilfgaardian_nobleman.opening",
+      "win_key": "banter.vz_nilfgaardian_nobleman.win",
+      "lose_key": "banter.vz_nilfgaardian_nobleman.lose"
+    },
+    {
+      "npc_id": "vl_bloody_baron",
+      "opening_key": "banter.vl_bloody_baron.opening",
+      "win_key": "banter.vl_bloody_baron.win",
+      "lose_key": "banter.vl_bloody_baron.lose"
+    },
+    {
+      "npc_id": "vl_old_sage",
+      "opening_key": "banter.vl_old_sage.opening",
+      "win_key": "banter.vl_old_sage.win",
+      "lose_key": "banter.vl_old_sage.lose"
+    },
+    {
+      "npc_id": "vl_haddy_midcopse",
+      "opening_key": "banter.vl_haddy_midcopse.opening",
+      "win_key": "banter.vl_haddy_midcopse.win",
+      "lose_key": "banter.vl_haddy_midcopse.lose"
+    },
+    {
+      "npc_id": "vl_shani_oxenfurt",
+      "opening_key": "banter.vl_shani_oxenfurt.opening",
+      "win_key": "banter.vl_shani_oxenfurt.win",
+      "lose_key": "banter.vl_shani_oxenfurt.lose"
+    },
+    {
+      "npc_id": "vl_olgierd_von_everec",
+      "opening_key": "banter.vl_olgierd_von_everec.opening",
+      "win_key": "banter.vl_olgierd_von_everec.win",
+      "lose_key": "banter.vl_olgierd_von_everec.lose"
+    },
+    {
+      "npc_id": "vl_robert_hilbert",
+      "opening_key": "banter.vl_robert_hilbert.opening",
+      "win_key": "banter.vl_robert_hilbert.win",
+      "lose_key": "banter.vl_robert_hilbert.lose"
+    },
+    {
+      "npc_id": "vl_wedding_halflings",
+      "opening_key": "banter.vl_wedding_halflings.opening",
+      "win_key": "banter.vl_wedding_halflings.win",
+      "lose_key": "banter.vl_wedding_halflings.lose"
+    },
+    {
+      "npc_id": "nv_vimme_vivaldi",
+      "opening_key": "banter.nv_vimme_vivaldi.opening",
+      "win_key": "banter.nv_vimme_vivaldi.win",
+      "lose_key": "banter.nv_vimme_vivaldi.lose"
+    },
+    {
+      "npc_id": "nv_marquise_serenity",
+      "opening_key": "banter.nv_marquise_serenity.opening",
+      "win_key": "banter.nv_marquise_serenity.win",
+      "lose_key": "banter.nv_marquise_serenity.lose"
+    },
+    {
+      "npc_id": "nv_sigismund_dijkstra",
+      "opening_key": "banter.nv_sigismund_dijkstra.opening",
+      "win_key": "banter.nv_sigismund_dijkstra.win",
+      "lose_key": "banter.nv_sigismund_dijkstra.lose"
+    },
+    {
+      "npc_id": "nv_zoltan_chivay",
+      "opening_key": "banter.nv_zoltan_chivay.opening",
+      "win_key": "banter.nv_zoltan_chivay.win",
+      "lose_key": "banter.nv_zoltan_chivay.lose"
+    },
+    {
+      "npc_id": "nv_vernon_roche",
+      "opening_key": "banter.nv_vernon_roche.opening",
+      "win_key": "banter.nv_vernon_roche.win",
+      "lose_key": "banter.nv_vernon_roche.lose"
+    },
+    {
+      "npc_id": "nv_lambert",
+      "opening_key": "banter.nv_lambert.opening",
+      "win_key": "banter.nv_lambert.win",
+      "lose_key": "banter.nv_lambert.lose"
+    },
+    {
+      "npc_id": "nv_thaler",
+      "opening_key": "banter.nv_thaler.opening",
+      "win_key": "banter.nv_thaler.win",
+      "lose_key": "banter.nv_thaler.lose"
+    },
+    {
+      "npc_id": "nv_olivier_kingfisher",
+      "opening_key": "banter.nv_olivier_kingfisher.opening",
+      "win_key": "banter.nv_olivier_kingfisher.win",
+      "lose_key": "banter.nv_olivier_kingfisher.lose"
+    },
+    {
+      "npc_id": "nv_ravik_dangerous_game",
+      "opening_key": "banter.nv_ravik_dangerous_game.opening",
+      "win_key": "banter.nv_ravik_dangerous_game.win",
+      "lose_key": "banter.nv_ravik_dangerous_game.lose"
+    },
+    {
+      "npc_id": "nv_tourney_tulle",
+      "opening_key": "banter.nv_tourney_tulle.opening",
+      "win_key": "banter.nv_tourney_tulle.win",
+      "lose_key": "banter.nv_tourney_tulle.lose"
+    },
+    {
+      "npc_id": "nv_tourney_sasha",
+      "opening_key": "banter.nv_tourney_sasha.opening",
+      "win_key": "banter.nv_tourney_sasha.win",
+      "lose_key": "banter.nv_tourney_sasha.lose"
+    },
+    {
+      "npc_id": "nv_tourney_finneas",
+      "opening_key": "banter.nv_tourney_finneas.opening",
+      "win_key": "banter.nv_tourney_finneas.win",
+      "lose_key": "banter.nv_tourney_finneas.lose"
+    },
+    {
+      "npc_id": "nv_tourney_tybalt",
+      "opening_key": "banter.nv_tourney_tybalt.opening",
+      "win_key": "banter.nv_tourney_tybalt.win",
+      "lose_key": "banter.nv_tourney_tybalt.lose"
+    },
+    {
+      "npc_id": "sk_ermion",
+      "opening_key": "banter.sk_ermion.opening",
+      "win_key": "banter.sk_ermion.win",
+      "lose_key": "banter.sk_ermion.lose"
+    },
+    {
+      "npc_id": "sk_gremist",
+      "opening_key": "banter.sk_gremist.opening",
+      "win_key": "banter.sk_gremist.win",
+      "lose_key": "banter.sk_gremist.lose"
+    },
+    {
+      "npc_id": "sk_madman_lugos",
+      "opening_key": "banter.sk_madman_lugos.opening",
+      "win_key": "banter.sk_madman_lugos.win",
+      "lose_key": "banter.sk_madman_lugos.lose"
+    },
+    {
+      "npc_id": "sk_crach_an_craite",
+      "opening_key": "banter.sk_crach_an_craite.opening",
+      "win_key": "banter.sk_crach_an_craite.win",
+      "lose_key": "banter.sk_crach_an_craite.lose"
+    },
+    {
+      "npc_id": "ts_count_monnier_intro",
+      "opening_key": "banter.ts_count_monnier_intro.opening",
+      "win_key": "banter.ts_count_monnier_intro.win",
+      "lose_key": "banter.ts_count_monnier_intro.lose"
+    },
+    {
+      "npc_id": "ts_barnabas_basil",
+      "opening_key": "banter.ts_barnabas_basil.opening",
+      "win_key": "banter.ts_barnabas_basil.win",
+      "lose_key": "banter.ts_barnabas_basil.lose"
+    },
+    {
+      "npc_id": "ts_tourney_hamal",
+      "opening_key": "banter.ts_tourney_hamal.opening",
+      "win_key": "banter.ts_tourney_hamal.win",
+      "lose_key": "banter.ts_tourney_hamal.lose"
+    },
+    {
+      "npc_id": "ts_tourney_von_hinn",
+      "opening_key": "banter.ts_tourney_von_hinn.opening",
+      "win_key": "banter.ts_tourney_von_hinn.win",
+      "lose_key": "banter.ts_tourney_von_hinn.lose"
+    },
+    {
+      "npc_id": "ts_tourney_monnier",
+      "opening_key": "banter.ts_tourney_monnier.opening",
+      "win_key": "banter.ts_tourney_monnier.win",
+      "lose_key": "banter.ts_tourney_monnier.lose"
+    },
+    {
+      "npc_id": "ts_tourney_yaki_rafiberg",
+      "opening_key": "banter.ts_tourney_yaki_rafiberg.opening",
+      "win_key": "banter.ts_tourney_yaki_rafiberg.win",
+      "lose_key": "banter.ts_tourney_yaki_rafiberg.lose"
+    }
+  ]
+}

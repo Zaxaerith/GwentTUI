@@ -481,7 +481,7 @@ dependencies = [
 
 [[package]]
 name = "gwt-ai"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "gwt-core",
  "serde",
@@ -490,7 +490,7 @@ dependencies = [
 
 [[package]]
 name = "gwt-core"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "gwt-tui"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "crossterm",
  "gilrs",

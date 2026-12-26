@@ -66,6 +66,54 @@ pub struct CoachReport {
     pub p2_accuracy: f64,
 }
 
+/// Alternate-timeline match state branched from a verified replay at a single ply (`docs/05 §7.1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WhatIfBranch {
+    pub ply: u32,
+    pub actor: Side,
+    pub applied_action: Option<PlayerAction>,
+    pub branch_state: MatchState,
+}
+
+/// Replays `record` to the exact pre-state at `target_ply` (0-based ply index matching
+/// `CoachMoveFeedback::ply`). When `override_action` is `Some(act)`, validates and applies
+/// that action (e.g., Coach's recommended move) so the TUI can seamlessly hand control to the
+/// player to play out the alternate timeline from `branch_state`.
+///
+/// # Errors
+///
+/// Returns `ReplayError` if `record` fails schema/setup/checksum verification, if `target_ply`
+/// is out of range for `record`, or if `override_action` is illegal in the reconstructed state.
+pub fn build_coach_what_if_state(
+    record: &ReplayRecord,
+    target_ply: u32,
+    override_action: Option<PlayerAction>,
+    catalog: &CardCatalog,
+) -> Result<WhatIfBranch, ReplayError> {
+    let mut player = ReplayPlayer::new(record.clone(), catalog)?;
+    let target_cursor = player
+        .record()
+        .steps
+        .iter()
+        .position(|step| step.ply == target_ply)
+        .ok_or(ReplayError::PlyOutOfRange(target_ply as usize))?;
+
+    player.seek(target_cursor, catalog)?;
+
+    let mut branch_state = player.state().clone();
+    let actor = branch_state.current_actor();
+    if let Some(action) = override_action {
+        branch_state.apply_action(action, catalog)?;
+    }
+
+    Ok(WhatIfBranch {
+        ply: target_ply,
+        actor,
+        applied_action: override_action,
+        branch_state,
+    })
+}
+
 /// Scans a verified replay offline without progress reporting.
 ///
 /// # Errors

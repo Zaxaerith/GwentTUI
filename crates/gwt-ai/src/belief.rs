@@ -10,8 +10,9 @@ use std::collections::BTreeMap;
 
 use gwt_core::{
     BoardState, BotView, CardCatalog, CardDef, CardDefId, CardInstance, CardInstanceId, CardKind,
-    CombatRow, Faction, INITIAL_MULLIGANS, MatchPhase, MatchState, Mulberry32, PendingEffect,
-    PlayerState, RowSlot, RowSlotKind, RowState, Side, VisiblePendingEffect, WeatherCard,
+    CombatRow, Faction, INITIAL_MULLIGANS, LeaderAbility, MatchPhase, MatchState, Mulberry32,
+    PendingEffect, PlayerState, RowSlot, RowSlotKind, RowState, Side, VisiblePendingEffect,
+    WeatherCard, WeatherKind,
 };
 
 /// Mixes a 64-bit seed down to a non-zero 32-bit seed for `Mulberry32`.
@@ -192,12 +193,15 @@ pub fn sample_determinization(view: &BotView, catalog: &CardCatalog, seed: u64) 
         note_opp_card(def_id);
     }
 
+    // Build strictly public Bayesian opponent profile from BotView observations.
+    let opp_profile = OpponentBeliefProfile::from_bot_view(view, catalog);
+
     // Build weighted prior candidate pool for unknown opponent hand + deck cards.
     let unknown_hand_slots = view.opp_hand_count.saturating_sub(opp_hand.len());
     let total_unknown = unknown_hand_slots + view.opp_deck_count;
     let sampled_defs = sample_opponent_pool(
         catalog,
-        opp_faction,
+        &opp_profile,
         &opp_used_counts,
         opp_specials_seen,
         total_unknown,
@@ -273,9 +277,217 @@ pub fn sample_determinization(view: &BotView, catalog: &CardCatalog, seed: u64) 
     }
 }
 
+/// Public-only Bayesian evidence profile inferred strictly from `BotView`.
+///
+/// Tracks observed opponent TightBond/Muster groups, row strength concentrations, spy/medic
+/// tempo signals, berserker synergy, and public leader state without ever touching hidden zones.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpponentBeliefProfile {
+    pub opp_faction: Faction,
+    pub opp_leader: LeaderAbility,
+    pub opp_leader_used: bool,
+    pub opp_leader_disabled: bool,
+    pub seen_tight_bond_groups: BTreeMap<String, usize>,
+    pub seen_muster_groups: BTreeMap<String, usize>,
+    pub close_high_units: usize,
+    pub close_non_hero_strength: u32,
+    pub ranged_non_hero_strength: u32,
+    pub siege_non_hero_strength: u32,
+    pub opp_spies_played: usize,
+    pub spies_on_opp_side: usize,
+    pub medics_seen: usize,
+    pub berserkers_seen: usize,
+    pub weather_seen: usize,
+}
+
+impl OpponentBeliefProfile {
+    /// Extracts opponent deck & archetype evidence strictly from public `BotView` fields.
+    #[must_use]
+    pub fn from_bot_view(view: &BotView, catalog: &CardCatalog) -> Self {
+        let me = view.side;
+        let opp = me.opponent();
+        let me_faction = view.factions[me.index()];
+        let opp_faction = view.factions[opp.index()];
+        let opp_leader_pub = view.leaders[opp.index()];
+
+        let mut profile = Self {
+            opp_faction,
+            opp_leader: opp_leader_pub.ability,
+            opp_leader_used: opp_leader_pub.used,
+            opp_leader_disabled: opp_leader_pub.disabled,
+            seen_tight_bond_groups: BTreeMap::new(),
+            seen_muster_groups: BTreeMap::new(),
+            close_high_units: 0,
+            close_non_hero_strength: 0,
+            ranged_non_hero_strength: 0,
+            siege_non_hero_strength: 0,
+            opp_spies_played: 0,
+            spies_on_opp_side: 0,
+            medics_seen: 0,
+            berserkers_seen: 0,
+            weather_seen: 0,
+        };
+
+        // 1. Opponent graveyard (units/specials that resolved on opponent's side).
+        for &def_id in &view.graveyards[opp.index()] {
+            if let Some(def) = catalog.get(def_id) {
+                if def.has_spy() {
+                    profile.spies_on_opp_side += 1;
+                    if opp_faction != me_faction && def.faction == opp_faction {
+                        profile.opp_spies_played += 1;
+                    }
+                } else if !def.is_token()
+                    && (def.faction == opp_faction || def.faction == Faction::Neutral)
+                {
+                    profile.observe_card(def, None);
+                }
+            }
+        }
+
+        // 2. Opponent board rows & slots.
+        for row in CombatRow::ALL {
+            let vrow = &view.rows[opp.index()][row.index()];
+            if let Some(vs) = vrow.slot
+                && !vs.from_leader
+                && let Some(def_id) = vs.def_id
+                && let Some(def) = catalog.get(def_id)
+            {
+                profile.observe_card(def, Some(row));
+            }
+            for vc in &vrow.cards {
+                if let Some(def) = catalog.get(vc.def_id) {
+                    if def.has_spy() {
+                        // A spy standing on opponent's board is a live Decoy target for opponent.
+                        profile.spies_on_opp_side += 1;
+                    } else if !def.is_token()
+                        && (def.faction == opp_faction || def.faction == Faction::Neutral)
+                    {
+                        profile.observe_card(def, Some(row));
+                    }
+                }
+            }
+        }
+
+        // 3. Spies played by opponent land on OUR board (and later our graveyard).
+        for row in CombatRow::ALL {
+            for vc in &view.rows[me.index()][row.index()].cards {
+                if let Some(def) = catalog.get(vc.def_id)
+                    && def.has_spy()
+                {
+                    profile.opp_spies_played += 1;
+                }
+            }
+        }
+        if opp_faction != me_faction {
+            for &def_id in &view.graveyards[me.index()] {
+                if let Some(def) = catalog.get(def_id)
+                    && def.has_spy()
+                    && def.faction == opp_faction
+                {
+                    profile.opp_spies_played += 1;
+                }
+            }
+        }
+
+        // 4. Active weather owned by opponent.
+        for vw in &view.weather {
+            if vw.owner == opp
+                && let Some(def) = catalog.get(vw.def_id)
+            {
+                profile.observe_card(def, None);
+            }
+        }
+
+        // 5. Legally observed opponent hand cards (`opp_known_hand`, e.g., Emhyr reveal / decoy).
+        for &def_id in view.opp_known_hand.iter().take(view.opp_hand_count) {
+            if let Some(def) = catalog.get(def_id) {
+                if def.has_spy() {
+                    profile.opp_spies_played += 1;
+                }
+                profile.observe_card(def, None);
+            }
+        }
+
+        profile
+    }
+
+    fn observe_card(&mut self, def: &CardDef, placed_row: Option<CombatRow>) {
+        if let Some(group) = def.tight_bond_group() {
+            *self
+                .seen_tight_bond_groups
+                .entry(group.to_string())
+                .or_insert(0) += 1;
+        }
+        if let Some(group) = card_muster_correlation_group(def) {
+            *self
+                .seen_muster_groups
+                .entry(group.to_string())
+                .or_insert(0) += 1;
+        }
+        if def.has_medic() {
+            self.medics_seen += 1;
+        }
+        if def.berserker_token().is_some() {
+            self.berserkers_seen += 1;
+        }
+        if def.weather_kind().is_some() {
+            self.weather_seen += 1;
+        }
+        if def.kind == CardKind::Unit && !def.is_hero && !def.has_spy() {
+            let row = placed_row.or_else(|| def.rows.first().copied());
+            let base = u32::from(def.base_strength);
+            match row {
+                Some(CombatRow::Close) => {
+                    self.close_non_hero_strength += base;
+                    if def.base_strength >= 5 {
+                        self.close_high_units += 1;
+                    }
+                }
+                Some(CombatRow::Ranged) => {
+                    self.ranged_non_hero_strength += base;
+                }
+                Some(CombatRow::Siege) => {
+                    self.siege_non_hero_strength += base;
+                }
+                None => {}
+            }
+        }
+    }
+
+    #[must_use]
+    pub const fn heavy_close(&self) -> bool {
+        self.close_high_units >= 2 || self.close_non_hero_strength >= 14
+    }
+
+    #[must_use]
+    pub const fn heavy_ranged(&self) -> bool {
+        self.ranged_non_hero_strength >= 14
+    }
+
+    #[must_use]
+    pub const fn heavy_siege(&self) -> bool {
+        self.siege_non_hero_strength >= 14
+    }
+
+    #[must_use]
+    pub const fn spy_evidence(&self) -> usize {
+        self.opp_spies_played + self.spies_on_opp_side
+    }
+}
+
+fn card_muster_correlation_group(card: &CardDef) -> Option<&str> {
+    card.muster_group()
+        .or(card.muster_target_group.as_deref())
+        .or(match card.slug.as_str() {
+            "roach" => Some("roach"),
+            "clan_drummond_shield_maiden" => Some("clan_drummond_shield_maiden"),
+            _ => None,
+        })
+}
+
 fn sample_opponent_pool(
     catalog: &CardCatalog,
-    opp_faction: Faction,
+    profile: &OpponentBeliefProfile,
     used_counts: &BTreeMap<CardDefId, usize>,
     specials_seen: usize,
     needed: usize,
@@ -285,6 +497,7 @@ fn sample_opponent_pool(
         return Vec::new();
     }
 
+    let opp_faction = profile.opp_faction;
     let mut unit_pool: Vec<(CardDefId, u32)> = Vec::new();
     let mut special_pool: Vec<(CardDefId, u32)> = Vec::new();
 
@@ -301,7 +514,7 @@ fn sample_opponent_pool(
             continue;
         }
 
-        let weight = prior_card_weight(card, opp_faction);
+        let weight = card_sampling_weight(card, profile);
         for _ in 0..remaining {
             if card.kind == CardKind::Unit {
                 unit_pool.push((card.id, weight));
@@ -371,8 +584,13 @@ fn draw_weighted(pool: &mut Vec<(CardDefId, u32)>, rng: &mut Mulberry32) -> Opti
     Some(pool.swap_remove(pool.len() - 1).0)
 }
 
-fn prior_card_weight(card: &CardDef, opp_faction: Faction) -> u32 {
+/// Computes the Bayesian sampling weight for an unseen candidate `card` given public `profile`.
+#[must_use]
+pub fn card_sampling_weight(card: &CardDef, profile: &OpponentBeliefProfile) -> u32 {
+    let opp_faction = profile.opp_faction;
     let mut w: u32 = if card.faction == opp_faction { 14 } else { 7 };
+
+    // Base Witcher 3 deckbuilding prior.
     if card.has_spy() {
         w += 18;
     }
@@ -389,7 +607,159 @@ fn prior_card_weight(card: &CardDef, opp_faction: Faction) -> u32 {
         w += 7;
     }
     w += u32::from(card.base_strength).min(10);
-    w
+
+    // Faction archetype prior.
+    match opp_faction {
+        Faction::NorthernRealms => {
+            if card.tight_bond_group().is_some() || card.rows.contains(&CombatRow::Siege) {
+                w += 4;
+            }
+            if card.has_spy() || card.has_medic() || card.has_row_horn() {
+                w += 4;
+            }
+        }
+        Faction::Nilfgaard => {
+            if card.has_spy() || card.has_medic() || card.is_decoy() {
+                w += 6;
+            }
+            if card.tight_bond_group().is_some() || card.has_scorch_global() {
+                w += 3;
+            }
+        }
+        Faction::ScoiaTael => {
+            if card.is_agile() || card.has_medic() || card.muster_group().is_some() {
+                w += 5;
+            }
+            if card.is_decoy() || card.has_scorch_global() || card.has_row_horn() {
+                w += 4;
+            }
+        }
+        Faction::Monsters => {
+            if card_muster_correlation_group(card).is_some() {
+                w += 8;
+            }
+            if card.has_row_horn() || card.weather_kind() == Some(WeatherKind::Clear) {
+                w += 5;
+            }
+            if card.weather_kind() == Some(WeatherKind::Frost) {
+                w = w.saturating_sub(4);
+            }
+        }
+        Faction::Skellige => {
+            if card.tight_bond_group().is_some()
+                || card.berserker_token().is_some()
+                || card.has_row_mardroeme()
+                || card.has_unit_mardroeme()
+            {
+                w += 7;
+            }
+            if card.has_medic() || card.weather_kind() == Some(WeatherKind::SkelligeStorm) {
+                w += 4;
+            }
+        }
+        Faction::Neutral => {}
+    }
+
+    // Bayesian likelihood update 1: correlated TightBond group members.
+    if let Some(group) = card.tight_bond_group()
+        && let Some(&seen) = profile.seen_tight_bond_groups.get(group)
+        && seen > 0
+    {
+        let mult = u32::try_from(seen.min(2)).unwrap_or(2);
+        w += 28 + 8 * mult;
+    }
+
+    // Bayesian likelihood update 2: correlated Muster group members (bidirectional & one-way).
+    if let Some(group) = card_muster_correlation_group(card)
+        && let Some(&seen) = profile.seen_muster_groups.get(group)
+        && seen > 0
+    {
+        let mult = u32::try_from(seen.min(2)).unwrap_or(2);
+        w += 24 + 6 * mult;
+    }
+
+    // Bayesian likelihood update 3: row-strength concentration -> Horn / Clear Weather vs self-harming weather.
+    if profile.heavy_close() {
+        if card.has_row_horn() || card.has_unit_horn() {
+            w += 18;
+        }
+        if card.weather_kind() == Some(WeatherKind::Clear) {
+            w += 18;
+        }
+        if card.weather_kind() == Some(WeatherKind::Frost) {
+            w = w.saturating_sub(8);
+        }
+    }
+    if profile.heavy_ranged() {
+        if card.has_row_horn() || card.has_unit_horn() {
+            w += 12;
+        }
+        if card.weather_kind() == Some(WeatherKind::Clear) {
+            w += 12;
+        }
+        if card.weather_kind() == Some(WeatherKind::Fog) {
+            w = w.saturating_sub(6);
+        }
+    }
+    if profile.heavy_siege() {
+        if card.has_row_horn() || card.has_unit_horn() {
+            w += 12;
+        }
+        if card.weather_kind() == Some(WeatherKind::Clear) {
+            w += 12;
+        }
+        if card.weather_kind() == Some(WeatherKind::Rain) {
+            w = w.saturating_sub(6);
+        }
+    }
+
+    // Bayesian likelihood update 4: Spy tempo -> higher Decoy, Medic, and Spy priors.
+    let spy_ev = profile.spy_evidence();
+    if spy_ev > 0 {
+        let spy_n = u32::try_from(spy_ev.min(3)).unwrap_or(3);
+        if card.is_decoy() {
+            w += 16 + 6 * spy_n;
+        }
+        if card.has_medic() {
+            w += 14 + 5 * spy_n;
+        }
+        if card.has_spy() {
+            w += 8 + 4 * spy_n;
+        }
+    }
+
+    // Bayesian likelihood update 5: Berserkers -> higher Mardroeme prior; Weather/Medic tempo.
+    if profile.berserkers_seen > 0 && (card.has_row_mardroeme() || card.has_unit_mardroeme()) {
+        w += 24;
+    }
+    if profile.weather_seen > 0 && card.weather_kind() == Some(WeatherKind::Clear) {
+        w += 6;
+    }
+    if profile.medics_seen > 0 && (card.is_decoy() || card.has_medic()) {
+        w += 6;
+    }
+
+    // Bayesian likelihood update 6: Public leader synergy.
+    if !profile.opp_leader_used && !profile.opp_leader_disabled {
+        if let Some(target_wk) = profile.opp_leader.fixed_deck_weather()
+            && card.weather_kind() == Some(target_wk)
+        {
+            w += 22;
+        } else if profile.opp_leader == LeaderAbility::EredinKingOfTheWildHunt
+            && card.weather_kind().is_some()
+        {
+            w += 10;
+        }
+    }
+    if profile.opp_leader == LeaderAbility::KingBran
+        && !profile.opp_leader_disabled
+        && let Some(wk) = card.weather_kind()
+        && wk != WeatherKind::Clear
+    {
+        w += 6;
+    }
+
+    w.max(1)
 }
 
 fn fallback_slot_card(catalog: &CardCatalog, kind: RowSlotKind) -> Option<CardDefId> {

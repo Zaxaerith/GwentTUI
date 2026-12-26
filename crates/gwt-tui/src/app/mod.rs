@@ -8,6 +8,7 @@ pub mod match_play;
 pub mod modes;
 pub mod replays;
 pub mod screens;
+pub mod tavern_modes;
 #[cfg(test)]
 mod tests;
 
@@ -15,16 +16,21 @@ use crate::app::career::{CareerEvent, CareerUiState};
 use crate::app::deck_collection::{
     CollectionEvent, CollectionState, DeckBuilderEvent, DeckBuilderState,
 };
-use crate::app::match_play::{MatchContext, MatchControlFlow, MatchSession, MatchSettlement};
+use crate::app::match_play::{
+    MatchContext, MatchControlFlow, MatchSession, MatchSettlement, MatchSubModal,
+};
 use crate::app::modes::{
     AchievementsState, DailyLobbyEvent, DailyLobbyState, LobbyChoice, PuzzlesLobbyState,
     TutorialsLobbyState, WorkshopEvent, WorkshopState,
 };
-use crate::app::replays::ReplaysCoachState;
+use crate::app::replays::{ReplaysCoachState, ReplaysEvent};
 use crate::app::screens::{
     OpponentKind, PlayHubState, QuickSetupState, ScreenHitMap, SettingsState, TitleState,
     apply_settings_delta, render_play_hub, render_quick_setup, render_settings_screen,
     render_title_stage,
+};
+use crate::app::tavern_modes::{
+    DraftUiEvent, DraftUiState, GauntletUiEvent, GauntletUiState, draft_medal_label,
 };
 use crate::data::{Data, achievement_title, pick4};
 use crate::input::{ActiveInputDevice, GamepadPromptStyle, InputAction, PromptGlyphs};
@@ -35,8 +41,9 @@ use crate::widgets::battlefield::{LayoutTier, render_too_small_notice};
 use crate::widgets::button_bar::hover_index;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, MouseButton, MouseEvent, MouseEventKind};
 use gwt_core::{
-    AchievementId, CareerState, DailyChallenge, DailyScore, DeckList, DeckValidator, Faction,
-    MatchOutcome, PuzzleDef, Side, TournamentId, TournamentRoundOutcome, TutorialLessonDef,
+    AchievementId, CareerState, DailyChallenge, DailyScore, DeckList, DeckValidator, DraftPhase,
+    DraftSession, Faction, GauntletSession, MatchOutcome, PuzzleDef, Side, TournamentId,
+    TournamentRoundOutcome, TutorialLessonDef,
 };
 use ratatui::{Frame, layout::Position};
 use std::time::Duration;
@@ -55,6 +62,8 @@ pub enum Screen {
     PuzzlesLobby,
     TutorialsLobby,
     DailyLobby,
+    Draft,
+    Gauntlet,
     Workshop,
     Achievements,
     ReplaysCoach,
@@ -86,6 +95,8 @@ pub struct App {
     pub puzzles_lobby: PuzzlesLobbyState,
     pub tutorials_lobby: TutorialsLobbyState,
     pub daily_lobby: DailyLobbyState,
+    pub draft_ui: DraftUiState,
+    pub gauntlet_ui: GauntletUiState,
     pub workshop: WorkshopState,
     pub achievements_ui: AchievementsState,
     pub replays_ui: ReplaysCoachState,
@@ -150,6 +161,8 @@ impl App {
             puzzles_lobby: PuzzlesLobbyState::default(),
             tutorials_lobby: TutorialsLobbyState::default(),
             daily_lobby: DailyLobbyState::default(),
+            draft_ui: DraftUiState::default(),
+            gauntlet_ui: GauntletUiState::default(),
             workshop: WorkshopState::new(),
             achievements_ui: AchievementsState::default(),
             replays_ui: ReplaysCoachState::default(),
@@ -234,6 +247,14 @@ impl App {
             return;
         }
 
+        if key.kind == KeyEventKind::Press
+            && self.screen == Screen::Match
+            && let Some(session) = &mut self.active_match
+            && session.skip_round_banner()
+        {
+            return;
+        }
+
         // Raw text input mode for Workshop gwz1: paste/import
         if self.screen == Screen::Workshop && self.workshop.import_mode {
             if key.kind == KeyEventKind::Press {
@@ -241,6 +262,84 @@ impl App {
                     .handle_raw_key(key, &self.data, self.settings.locale);
             }
             return;
+        }
+
+        // Raw text input mode for DeckBuilder rename slot / gwd1: paste import
+        if self.screen == Screen::DeckBuilder && self.deck_builder.is_text_input_active() {
+            if key.kind == KeyEventKind::Press
+                && let Some(ev) = self.deck_builder.handle_raw_key(
+                    key,
+                    &self.career,
+                    self.settings.free_mode,
+                    &self.data,
+                    self.settings.locale,
+                )
+            {
+                self.apply_deck_builder_event(ev);
+            }
+            return;
+        }
+
+        // [W] launches Coach What-If practice branch directly from active Replay scrubber
+        if key.kind == KeyEventKind::Press
+            && self.screen == Screen::ReplaysCoach
+            && self.replays_ui.active.is_some()
+            && matches!(key.code, KeyCode::Char('w' | 'W'))
+        {
+            if let Some(ev) = self
+                .replays_ui
+                .build_what_if_event(&self.data, self.settings.locale)
+            {
+                self.apply_replays_event(ev);
+            }
+            return;
+        }
+
+        // [V] toggles 22-settlement dots on the Continent Map
+        if key.kind == KeyEventKind::Press
+            && self.screen == Screen::Career
+            && !self.career_ui.confirm_reset_open
+            && matches!(key.code, KeyCode::Char('v' | 'V'))
+        {
+            self.career_ui.toggle_settlements(self.settings.locale);
+            return;
+        }
+
+        // AI vs AI Spectate direct playback controls ([Space] Pause/Play, [N] Step, [S] Speed, [V] View)
+        if self.screen == Screen::Match
+            && let Some(session) = &mut self.active_match
+            && session.is_spectate()
+            && !session.is_finished()
+            && session.sub_modal == MatchSubModal::None
+        {
+            if key.kind == KeyEventKind::Press {
+                match key.code {
+                    KeyCode::Char(' ') => {
+                        session.spectate_paused = !session.spectate_paused;
+                        return;
+                    }
+                    KeyCode::Char('n' | 'N') => {
+                        session.spectate_paused = true;
+                        session.spectate_step_budget =
+                            session.spectate_step_budget.saturating_add(1);
+                        return;
+                    }
+                    KeyCode::Char('s' | 'S') => {
+                        self.settings.anim_speed = self.settings.anim_speed.next();
+                        let _ = self.storage.save_settings(&self.settings);
+                        return;
+                    }
+                    KeyCode::Char('v' | 'V') => {
+                        session.viewer = session.viewer.opponent();
+                        session.hand_cursor = 0;
+                        session.inspected = None;
+                        return;
+                    }
+                    _ => {}
+                }
+            } else if key.code == KeyCode::Char(' ') {
+                return;
+            }
         }
 
         // Space hold-to-pass tracking in Match screen
@@ -386,6 +485,8 @@ impl App {
             Screen::PuzzlesLobby => self.puzzles_lobby.handle_hover(pos),
             Screen::TutorialsLobby => self.tutorials_lobby.handle_hover(pos),
             Screen::DailyLobby => self.daily_lobby.handle_hover(pos),
+            Screen::Draft => self.draft_ui.handle_hover(pos),
+            Screen::Gauntlet => self.gauntlet_ui.handle_hover(pos),
             Screen::Workshop => self.workshop.handle_hover(pos),
             Screen::Achievements => self.achievements_ui.handle_hover(pos),
             Screen::ReplaysCoach => self.replays_ui.handle_hover(pos),
@@ -439,7 +540,9 @@ impl App {
                         | Screen::Collection
                         | Screen::Settings
                 ) && !self.settings_ui.confirm_reset_open
-                    && !self.career_ui.confirm_reset_open =>
+                    && !self.career_ui.confirm_reset_open
+                    && !(self.screen == Screen::DeckBuilder
+                        && self.deck_builder.is_text_input_active()) =>
             {
                 self.toggle_free_mode();
                 return;
@@ -531,6 +634,27 @@ impl App {
                     }
                 }
             }
+            Screen::Draft => {
+                if let Some(ev) = self.draft_ui.handle_action(
+                    action,
+                    &mut self.progress,
+                    &self.data,
+                    self.settings.locale,
+                ) {
+                    self.apply_draft_event(ev);
+                }
+            }
+            Screen::Gauntlet => {
+                if let Some(ev) = self.gauntlet_ui.handle_action(
+                    action,
+                    &self.career,
+                    &self.progress,
+                    &self.data,
+                    self.settings.locale,
+                ) {
+                    self.apply_gauntlet_event(ev);
+                }
+            }
             Screen::Workshop => {
                 if let Some(ev) =
                     self.workshop
@@ -545,11 +669,13 @@ impl App {
                 }
             }
             Screen::ReplaysCoach => {
-                if self
-                    .replays_ui
-                    .handle_action(action, &self.data, &self.storage)
-                {
-                    self.screen = Screen::PlayHub;
+                if let Some(ev) = self.replays_ui.handle_action(
+                    action,
+                    &self.data,
+                    &self.storage,
+                    self.settings.locale,
+                ) {
+                    self.apply_replays_event(ev);
                 }
             }
         }
@@ -772,6 +898,27 @@ impl App {
                     }
                 }
             }
+            Screen::Draft => {
+                if let Some(ev) = self.draft_ui.handle_click(
+                    pos,
+                    &mut self.progress,
+                    &self.data,
+                    self.settings.locale,
+                ) {
+                    self.apply_draft_event(ev);
+                }
+            }
+            Screen::Gauntlet => {
+                if let Some(ev) = self.gauntlet_ui.handle_click(
+                    pos,
+                    &self.career,
+                    &self.progress,
+                    &self.data,
+                    self.settings.locale,
+                ) {
+                    self.apply_gauntlet_event(ev);
+                }
+            }
             Screen::Workshop => {
                 if let Some(ev) = self
                     .workshop
@@ -786,8 +933,13 @@ impl App {
                 }
             }
             Screen::ReplaysCoach => {
-                if self.replays_ui.handle_click(pos, &self.data, &self.storage) {
-                    self.screen = Screen::PlayHub;
+                if let Some(ev) = self.replays_ui.handle_click(
+                    pos,
+                    &self.data,
+                    &self.storage,
+                    self.settings.locale,
+                ) {
+                    self.apply_replays_event(ev);
                 }
             }
         }
@@ -847,14 +999,114 @@ impl App {
             DeckBuilderEvent::SavedCareer => {
                 let _ = self.storage.save_career(&self.career);
             }
-            DeckBuilderEvent::SaveFreeDeck(faction, deck) => {
-                self.progress.free_decks.insert(faction, deck);
-                self.active_free_faction = faction;
+            DeckBuilderEvent::SaveFreeSlot { slot_idx, slot } => {
+                self.progress.ensure_named_slots();
+                let fac = slot.deck.faction;
+                self.progress.free_decks.insert(fac, slot.deck.clone());
+                if let Some(cell) = self.progress.named_decks.get_mut(slot_idx) {
+                    *cell = Some(slot);
+                }
+                self.active_free_faction = fac;
                 let _ = self.storage.save_progress(&self.progress);
+            }
+            DeckBuilderEvent::DeleteFreeSlot(slot_idx) => {
+                self.progress.ensure_named_slots();
+                if let Some(cell) = self.progress.named_decks.get_mut(slot_idx) {
+                    *cell = None;
+                }
+                let _ = self.storage.save_progress(&self.progress);
+                self.deck_builder.select_named_slot(
+                    slot_idx,
+                    &self.career,
+                    &self.progress,
+                    &self.data,
+                );
             }
             DeckBuilderEvent::ToggleFreeMode => self.toggle_free_mode(),
             DeckBuilderEvent::Back => {
                 self.screen = self.sub_return_screen;
+            }
+        }
+    }
+
+    fn apply_draft_event(&mut self, ev: DraftUiEvent) {
+        match ev {
+            DraftUiEvent::StartNewRun => {
+                let seed = (crate::storage::timestamp() as u32) ^ 0xD4AF_2026;
+                self.progress.active_draft = Some(DraftSession::new(seed));
+                self.progress.draft_stats.runs_started =
+                    self.progress.draft_stats.runs_started.saturating_add(1);
+                let _ = self.storage.save_progress(&self.progress);
+                self.draft_ui.choice_cursor = 0;
+                self.draft_ui.focus_buttons = false;
+                self.draft_ui.notice = None;
+            }
+            DraftUiEvent::SaveProgress => {
+                let _ = self.storage.save_progress(&self.progress);
+            }
+            DraftUiEvent::LaunchDraftMatch => {
+                self.launch_draft_match();
+            }
+            DraftUiEvent::AbandonRun => {
+                self.progress.active_draft = None;
+                let _ = self.storage.save_progress(&self.progress);
+                self.draft_ui.notice = Some(
+                    pick4(
+                        self.settings.locale,
+                        "已放弃当前轮抽挑战",
+                        "已放棄當前輪抽挑戰",
+                        "Draft run abandoned",
+                        "ドラフト挑戦を放棄しました",
+                    )
+                    .to_string(),
+                );
+            }
+            DraftUiEvent::Back => {
+                self.screen = Screen::PlayHub;
+            }
+        }
+    }
+
+    fn apply_gauntlet_event(&mut self, ev: GauntletUiEvent) {
+        match ev {
+            GauntletUiEvent::StartRun(deck) => {
+                let seed = (crate::storage::timestamp() as u32) ^ 0x6A01_2026;
+                match GauntletSession::start(seed, deck, &self.data.catalog) {
+                    Ok(mut session) => {
+                        let _ = session.next_opponent(&self.data.world);
+                        self.progress.active_gauntlet = Some(session);
+                        self.progress.gauntlet_stats.runs_started =
+                            self.progress.gauntlet_stats.runs_started.saturating_add(1);
+                        let _ = self.storage.save_progress(&self.progress);
+                        self.gauntlet_ui.button_cursor = 0;
+                        self.gauntlet_ui.notice = None;
+                    }
+                    Err(errs) => {
+                        self.gauntlet_ui.notice = Some(format!("Invalid deck: {errs:?}"));
+                    }
+                }
+            }
+            GauntletUiEvent::LaunchNextMatch => {
+                self.launch_gauntlet_match();
+            }
+            GauntletUiEvent::AbandonRun => {
+                if let Some(g) = &mut self.progress.active_gauntlet {
+                    g.active = false;
+                }
+                let _ = self.storage.save_progress(&self.progress);
+                self.gauntlet_ui.notice = Some(
+                    pick4(
+                        self.settings.locale,
+                        "已放弃当前无尽连胜挑战",
+                        "已放棄當前無盡連勝挑戰",
+                        "Gauntlet run abandoned",
+                        "連勝挑戦を放棄しました",
+                    )
+                    .to_string(),
+                );
+            }
+            GauntletUiEvent::Back => {
+                self.screen = Screen::PlayHub;
             }
         }
     }
@@ -881,6 +1133,53 @@ impl App {
             }
             WorkshopEvent::Back => {
                 self.screen = Screen::PlayHub;
+            }
+        }
+    }
+
+    fn apply_replays_event(&mut self, ev: ReplaysEvent) {
+        match ev {
+            ReplaysEvent::Close => self.screen = Screen::PlayHub,
+            ReplaysEvent::LaunchWhatIf {
+                record,
+                target_ply,
+                override_action,
+                action_label,
+            } => {
+                self.launch_what_if_practice(&record, target_ply, override_action, action_label);
+            }
+        }
+    }
+
+    pub fn launch_what_if_practice(
+        &mut self,
+        record: &gwt_core::ReplayRecord,
+        target_ply: u32,
+        override_action: Option<gwt_core::PlayerAction>,
+        action_label: String,
+    ) {
+        match gwt_ai::build_coach_what_if_state(
+            record,
+            target_ply,
+            override_action,
+            &self.data.catalog,
+        ) {
+            Ok(branch) => {
+                let session = MatchSession::start_from_state(
+                    branch.branch_state,
+                    branch.actor,
+                    gwt_ai::AiDifficulty::Veteran,
+                    MatchContext::WhatIfPractice {
+                        ply: branch.ply,
+                        action_label,
+                    },
+                );
+                self.active_match = Some(session);
+                self.match_return_screen = Screen::ReplaysCoach;
+                self.screen = Screen::Match;
+            }
+            Err(err) => {
+                self.replays_ui.notice = Some(format!("What-If branch failed: {err}"));
             }
         }
     }
@@ -1030,6 +1329,28 @@ impl App {
             }
             (0, 2) => {
                 self.screen = Screen::DailyLobby;
+            }
+            (0, 3) => {
+                if let Some(draft) = &mut self.progress.active_draft
+                    && matches!(draft.phase, DraftPhase::ReadyForMatch | DraftPhase::InMatch)
+                    && draft.current_opponent_id.is_none()
+                {
+                    let _ = draft.next_opponent(&self.data.world);
+                    let _ = self.storage.save_progress(&self.progress);
+                }
+                self.draft_ui.notice = None;
+                self.screen = Screen::Draft;
+            }
+            (0, 4) => {
+                if let Some(g) = &mut self.progress.active_gauntlet
+                    && g.active
+                    && g.current_opponent_id.is_none()
+                {
+                    let _ = g.next_opponent(&self.data.world);
+                    let _ = self.storage.save_progress(&self.progress);
+                }
+                self.gauntlet_ui.notice = None;
+                self.screen = Screen::Gauntlet;
             }
             // Tab 1: Continent & Story
             (1, 0) => {
@@ -1247,11 +1568,15 @@ impl App {
                 }
             }
             7 => {
-                self.quick_setup.seed = if forward {
-                    self.quick_setup.seed.wrapping_add(1)
+                if self.quick_setup.opponent == OpponentKind::AiSpectate {
+                    self.quick_setup.cycle_spectate_diffs(forward);
                 } else {
-                    self.quick_setup.seed.wrapping_sub(1)
-                };
+                    self.quick_setup.seed = if forward {
+                        self.quick_setup.seed.wrapping_add(1)
+                    } else {
+                        self.quick_setup.seed.wrapping_sub(1)
+                    };
+                }
             }
             _ => {}
         }
@@ -1340,7 +1665,12 @@ impl App {
             opp_id,
             &self.data,
         ) {
-            Ok(session) => {
+            Ok(mut session) => {
+                if opp == OpponentKind::AiSpectate {
+                    session.p1_ai_diff = self.quick_setup.p1_ai_diff;
+                    session.p2_ai_diff = self.quick_setup.p2_ai_diff;
+                }
+                session.inject_opening_banter(&self.data, self.settings.locale);
                 self.active_match = Some(session);
                 self.match_return_screen = Screen::QuickSetup;
                 self.screen = Screen::Match;
@@ -1374,7 +1704,8 @@ impl App {
             Some(npc.id),
             &self.data,
         ) {
-            Ok(session) => {
+            Ok(mut session) => {
+                session.inject_opening_banter(&self.data, self.settings.locale);
                 self.active_match = Some(session);
                 self.match_return_screen = Screen::Career;
                 self.screen = Screen::Match;
@@ -1410,7 +1741,8 @@ impl App {
             Some(npc.id),
             &self.data,
         ) {
-            Ok(session) => {
+            Ok(mut session) => {
+                session.inject_opening_banter(&self.data, self.settings.locale);
                 self.active_match = Some(session);
                 self.match_return_screen = Screen::Career;
                 self.screen = Screen::Match;
@@ -1449,7 +1781,8 @@ impl App {
             Some(npc.id),
             &self.data,
         ) {
-            Ok(session) => {
+            Ok(mut session) => {
+                session.inject_opening_banter(&self.data, self.settings.locale);
                 self.active_match = Some(session);
                 self.match_return_screen = Screen::Career;
                 self.screen = Screen::Match;
@@ -1460,9 +1793,103 @@ impl App {
         }
     }
 
+    pub fn launch_draft_match(&mut self) {
+        let Some(draft) = self.progress.active_draft.as_mut() else {
+            return;
+        };
+        if !matches!(draft.phase, DraftPhase::ReadyForMatch | DraftPhase::InMatch) {
+            return;
+        }
+        let Some(p1_deck) = draft.deck() else {
+            self.draft_ui.notice = Some("Draft deck incomplete".into());
+            return;
+        };
+        let npc = if let Some(id) = draft.current_opponent_id.clone()
+            && let Some(n) = self.data.world.npc(&id).cloned()
+        {
+            n
+        } else if let Some(n) = draft.next_opponent(&self.data.world).cloned() {
+            n
+        } else {
+            self.draft_ui.notice = Some("No Draft opponent available".into());
+            return;
+        };
+        let seed = draft
+            .seed
+            .wrapping_add(u32::from(draft.wins) * 31 + u32::from(draft.losses) * 97 + 1);
+        draft.phase = DraftPhase::InMatch;
+        let _ = self.storage.save_progress(&self.progress);
+        let opp = OpponentKind::Ai(gwt_ai::AiDifficulty::from(npc.difficulty));
+        match MatchSession::start_with_context(
+            [p1_deck, npc.deck],
+            seed,
+            opp,
+            None,
+            MatchContext::DraftMatch,
+            Some(npc.id),
+            &self.data,
+        ) {
+            Ok(mut session) => {
+                session.inject_opening_banter(&self.data, self.settings.locale);
+                self.active_match = Some(session);
+                self.match_return_screen = Screen::Draft;
+                self.screen = Screen::Match;
+            }
+            Err(err) => {
+                if let Some(d) = self.progress.active_draft.as_mut() {
+                    d.phase = DraftPhase::ReadyForMatch;
+                }
+                self.draft_ui.notice = Some(format!("Draft match launch failed: {err}"));
+            }
+        }
+    }
+
+    pub fn launch_gauntlet_match(&mut self) {
+        let Some(g) = self.progress.active_gauntlet.as_mut() else {
+            return;
+        };
+        if !g.active {
+            return;
+        }
+        let p1_deck = g.player_deck.clone();
+        let npc = if let Some(id) = g.current_opponent_id.clone()
+            && let Some(n) = self.data.world.npc(&id).cloned()
+        {
+            n
+        } else if let Some(n) = g.next_opponent(&self.data.world).cloned() {
+            n
+        } else {
+            self.gauntlet_ui.notice = Some("No Gauntlet opponent available".into());
+            return;
+        };
+        let seed = g.seed.wrapping_add(u32::from(g.streak) * 131 + 7);
+        let _ = self.storage.save_progress(&self.progress);
+        let opp = OpponentKind::Ai(gwt_ai::AiDifficulty::from(npc.difficulty));
+        match MatchSession::start_with_context(
+            [p1_deck, npc.deck],
+            seed,
+            opp,
+            None,
+            MatchContext::GauntletMatch,
+            Some(npc.id),
+            &self.data,
+        ) {
+            Ok(mut session) => {
+                session.inject_opening_banter(&self.data, self.settings.locale);
+                self.active_match = Some(session);
+                self.match_return_screen = Screen::Gauntlet;
+                self.screen = Screen::Match;
+            }
+            Err(err) => {
+                self.gauntlet_ui.notice = Some(format!("Gauntlet match launch failed: {err}"));
+            }
+        }
+    }
+
     pub fn launch_daily_challenge(&mut self, challenge: &DailyChallenge) {
         match MatchSession::start_daily(challenge, &self.data) {
-            Ok(session) => {
+            Ok(mut session) => {
+                session.inject_opening_banter(&self.data, self.settings.locale);
                 self.active_match = Some(session);
                 self.match_return_screen = Screen::DailyLobby;
                 self.screen = Screen::Match;
@@ -1642,6 +2069,77 @@ impl App {
                         "[自由切磋 · 不計生涯解鎖/克朗/成就]",
                         "[Free Sparring · Career & Achievements Untouched]",
                         "[フリー対戦 · キャリア・実績未反映]",
+                    )
+                    .to_string(),
+                );
+            }
+            MatchSettlement::DraftMatch { won } => {
+                if let Some(draft) = self.progress.active_draft.as_mut() {
+                    let next_phase = draft.record_match_result(won);
+                    if won {
+                        self.progress.draft_stats.total_wins =
+                            self.progress.draft_stats.total_wins.saturating_add(1);
+                    } else {
+                        self.progress.draft_stats.total_losses =
+                            self.progress.draft_stats.total_losses.saturating_add(1);
+                    }
+                    self.progress.draft_stats.best_wins =
+                        self.progress.draft_stats.best_wins.max(draft.wins);
+                    if next_phase == DraftPhase::Completed && draft.wins >= draft.max_wins {
+                        self.progress.draft_stats.runs_cleared =
+                            self.progress.draft_stats.runs_cleared.saturating_add(1);
+                    } else if next_phase == DraftPhase::ReadyForMatch {
+                        let _ = draft.next_opponent(&self.data.world);
+                    }
+                    banner_parts.push(format!(
+                        "Draft {}W-{}L | {}",
+                        draft.wins,
+                        draft.losses,
+                        draft_medal_label(draft.medal(), locale)
+                    ));
+                    save_progress = true;
+                }
+            }
+            MatchSettlement::GauntletMatch { won } => {
+                if let Some(g) = self.progress.active_gauntlet.as_mut() {
+                    let continues = g.record_match_result(won);
+                    if won {
+                        self.progress.gauntlet_stats.total_wins =
+                            self.progress.gauntlet_stats.total_wins.saturating_add(1);
+                        self.progress.gauntlet_stats.best_streak =
+                            self.progress.gauntlet_stats.best_streak.max(g.streak);
+                        let fac = g.player_deck.faction;
+                        let entry = self
+                            .progress
+                            .gauntlet_stats
+                            .best_by_faction
+                            .entry(fac)
+                            .or_insert(0);
+                        *entry = (*entry).max(g.streak);
+                        if continues {
+                            let _ = g.next_opponent(&self.data.world);
+                        }
+                        banner_parts.push(format!(
+                            "Gauntlet Streak: {} (Best {})",
+                            g.streak, self.progress.gauntlet_stats.best_streak
+                        ));
+                    } else {
+                        banner_parts.push(format!(
+                            "Gauntlet Ended — Streak {} (Best {})",
+                            g.streak, self.progress.gauntlet_stats.best_streak
+                        ));
+                    }
+                    save_progress = true;
+                }
+            }
+            MatchSettlement::WhatIfPractice => {
+                banner_parts.push(
+                    pick4(
+                        locale,
+                        "[What-If 假想试演结束 · 不计生涯/成就]",
+                        "[What-If 假想試演結束 · 不計生涯/成就]",
+                        "[What-If Practice Complete · Career Untouched]",
+                        "[仮想試演終了 · キャリア未反映]",
                     )
                     .to_string(),
                 );
@@ -1892,6 +2390,10 @@ impl App {
     fn apply_match_flow(&mut self, flow: MatchControlFlow) {
         match flow {
             MatchControlFlow::Stay => {}
+            MatchControlFlow::CycleAnimSpeed => {
+                self.settings.anim_speed = self.settings.anim_speed.next();
+                let _ = self.storage.save_settings(&self.settings);
+            }
             MatchControlFlow::ExitToMenu => {
                 self.saved_replay_count = self.storage.replay_files().map(|v| v.len()).unwrap_or(0);
                 self.active_match = None;
@@ -1922,6 +2424,18 @@ impl App {
                         self.active_match = None;
                         self.career_ui.tab_idx = 3;
                         self.screen = Screen::Career;
+                    }
+                    Some(MatchContext::DraftMatch) => {
+                        self.active_match = None;
+                        self.screen = Screen::Draft;
+                    }
+                    Some(MatchContext::GauntletMatch) => {
+                        self.active_match = None;
+                        self.screen = Screen::Gauntlet;
+                    }
+                    Some(MatchContext::WhatIfPractice { .. }) => {
+                        self.active_match = None;
+                        self.screen = Screen::ReplaysCoach;
                     }
                     _ => {
                         self.randomize_seed();
@@ -2099,6 +2613,8 @@ impl App {
                         &self.sprites,
                         self.settings.locale,
                         graphics_mode,
+                        self.settings.pass_confirm_mode,
+                        self.settings.anim_speed,
                         &theme,
                         &glyphs,
                     );
@@ -2125,6 +2641,7 @@ impl App {
                     frame,
                     area,
                     &self.career,
+                    &self.progress,
                     self.settings.free_mode,
                     &self.data,
                     &self.sprites,
@@ -2181,6 +2698,33 @@ impl App {
                     &self.data,
                     &self.sprites,
                     &self.progress,
+                    self.settings.locale,
+                    graphics_mode,
+                    &theme,
+                    &glyphs,
+                );
+            }
+            Screen::Draft => {
+                self.draft_ui.render(
+                    frame,
+                    area,
+                    &self.progress,
+                    &self.data,
+                    &self.sprites,
+                    self.settings.locale,
+                    graphics_mode,
+                    &theme,
+                    &glyphs,
+                );
+            }
+            Screen::Gauntlet => {
+                self.gauntlet_ui.render(
+                    frame,
+                    area,
+                    &self.career,
+                    &self.progress,
+                    &self.data,
+                    &self.sprites,
                     self.settings.locale,
                     graphics_mode,
                     &theme,

@@ -1067,6 +1067,392 @@
         ],
         "p2_deck": []
       }
+    },
+    {
+      "id": "p19_skellige_berserker_awakening",
+      "order": 19,
+      "difficulty": "Adept",
+      "title_key": "puzzle.p19_skellige_berserker_awakening.title",
+      "desc_key": "puzzle.p19_skellige_berserker_awakening.desc",
+      "hint_key": "puzzle.p19_skellige_berserker_awakening.hint",
+      "goal": "WinRound",
+      "goal_target": null,
+      "setup": {
+        "round": 3,
+        "p1_gems": 1,
+        "p2_gems": 1,
+        "p1_faction": "Skellige",
+        "p2_faction": "Nilfgaard",
+        "p1_leader": "crach_an_craite",
+        "p2_leader": "emhyr_emperor_of_nilfgaard",
+        "p1_leader_used": true,
+        "p2_leader_used": true,
+        "p1_passed": false,
+        "p2_passed": true,
+        "weather": [],
+        "p1_hand": [
+          "young_berserker",
+          "mardroeme",
+          "commanders_horn"
+        ],
+        "p2_hand": [],
+        "p1_board": {
+          "Close": [
+            "berserker",
+            "blueboy_lugos"
+          ],
+          "Ranged": [
+            "young_berserker",
+            "young_berserker"
+          ],
+          "Siege": []
+        },
+        "p2_board": {
+          "Close": [
+            "letho_of_gulet",
+            "menno_coehoorn",
+            "impera_brigade_guard",
+            "impera_brigade_guard",
+            "impera_brigade_guard"
+          ],
+          "Ranged": [
+            "tibor_eggebracht",
+            "black_infantry_archer"
+          ],
+          "Siege": [
+            "morvran_voorhis",
+            "heavy_zerrikanian_fire_scorpion"
+          ]
+        },
+        "p1_row_slots": {},
+        "p2_row_slots": {},
+        "p1_graveyard": [],
+        "p2_graveyard": [],
+        "p1_deck": [],
+        "p2_deck": []
+      }
+    },
+    {
+      "id": "p20_king_bran_frost_fog_counter",
+      "order": 20,
+      "difficulty": "Veteran",
+      "title_key": "puzzle.p20_king_bran_frost_fog_counter.title",
+      "desc_key": "puzzle.p20_king_bran_frost_fog_counter.desc",
+      "hint_key": "puzzle.p20_king_bran_frost_fog_counter.hint",
+      "goal": "WinRound",
+      "goal_target": null,
+      "setup": {
+        "round": 3,
+        "p1_gems": 1,
+        "p2_gems": 1,
+        "p1_faction": "Skellige",
+        "p2_faction": "NorthernRealms",
+        "p1_leader": "king_bran",
+        "p2_leader": "foltest_lord_commander_of_the_north",
+        "p1_leader_used": false,
+        "p2_leader_used": true,
+        "p1_passed": false,
+        "p2_passed": true,
+        "weather": [],
+        "p1_hand": [
+          "biting_frost",
+          "impenetrable_fog",
+          "olaf"
+        ],
+        "p2_hand": [],
+        "p1_board": {
+          "Close": [
+            "clan_an_craite_warrior",
+            "clan_an_craite_warrior",
+            "clan_heymaey_skald"
+          ],
+          "Ranged": [
+            "clan_brokvar_archer",
+            "clan_brokvar_archer"
+          ],
+          "Siege": []
+        },
+        "p2_board": {
+          "Close": [
+            "blue_stripes_commando",
+            "blue_stripes_commando",
+            "blue_stripes_commando"
+          ],
+          "Ranged": [
+            "crinfrid_reavers_dragon_hunter",
+            "crinfrid_reavers_dragon_hunter",
+            "crinfrid_reavers_dragon_hunter"
+          ],
+          "Siege": [
+            "catapult",
+            "kaedweni_siege_expert"
+          ]
+        },
+        "p1_row_slots": {},
+        "p2_row_slots": {},
+        "p1_graveyard": [],
+        "p2_graveyard": [],
+        "p1_deck": [],
+        "p2_deck": []
+      }
+    },
+    {
+      "id": "p21_cerys_shieldmaidens_scorch_order",
+      "order": 21,
+      "difficulty": "Veteran",
+      "title_key": "puzzle.p21_cerys_shieldmaidens_scorch_order.title",
+      "desc_key": "puzzle.p21_cerys_shieldmaidens_scorch_order.desc",
+      "hint_key": "puzzle.p21_cerys_shieldmaidens_scorch_order.hint",
+      "goal": "WinRound",
+      "goal_target": null,
+      "setup": {
+        "round": 3,
+        "p1_gems": 1,
+        "p2_gems": 1,
+        "p1_faction": "Skellige",
+        "p2_faction": "Nilfgaard",
+        "p1_leader": "crach_an_craite",
+        "p2_leader": "emhyr_emperor_of_nilfgaard",
+        "p1_leader_used": true,
+        "p2_leader_used": true,
+        "p1_passed": false,
+        "p2_passed": true,
+        "weather": [],
+        "p1_hand": [
+          "cerys",
+          "scorch",
+          "commanders_horn"
+        ],
+        "p2_hand": [],
+        "p1_board": {
+          "Close": [
+            "olgierd_von_everec"
+          ],
+          "Ranged": [],
+          "Siege": []
+        },
+        "p2_board": {
+          "Close": [
+            "letho_of_gulet",
+            "menno_coehoorn",
+            "impera_brigade_guard",
+            "impera_brigade_guard",
+            "impera_brigade_guard",
+            "impera_brigade_guard"
+          ],
+          "Ranged": [
+            "tibor_eggebracht",
+            "black_infantry_archer",
+            "black_infantry_archer",
+            "assire_var_anahid",
+            "fringilla_vigo"
+          ],
+          "Siege": [
+            "morvran_voorhis",
+            "heavy_zerrikanian_fire_scorpion",
+            "siege_engineer"
+          ]
+        },
+        "p1_row_slots": {},
+        "p2_row_slots": {},
+        "p1_graveyard": [],
+        "p2_graveyard": [],
+        "p1_deck": [
+          "clan_drummond_shield_maiden",
+          "clan_drummond_shield_maiden",
+          "clan_drummond_shield_maiden"
+        ],
+        "p2_deck": []
+      }
+    },
+    {
+      "id": "p22_dimun_pirate_frost_decoy",
+      "order": 22,
+      "difficulty": "Master",
+      "title_key": "puzzle.p22_dimun_pirate_frost_decoy.title",
+      "desc_key": "puzzle.p22_dimun_pirate_frost_decoy.desc",
+      "hint_key": "puzzle.p22_dimun_pirate_frost_decoy.hint",
+      "goal": "WinRound",
+      "goal_target": null,
+      "setup": {
+        "round": 3,
+        "p1_gems": 1,
+        "p2_gems": 1,
+        "p1_faction": "Skellige",
+        "p2_faction": "NorthernRealms",
+        "p1_leader": "king_bran",
+        "p2_leader": "foltest_the_siegemaster",
+        "p1_leader_used": false,
+        "p2_leader_used": true,
+        "p1_passed": false,
+        "p2_passed": true,
+        "weather": [],
+        "p1_hand": [
+          "clan_dimun_pirate",
+          "decoy",
+          "biting_frost"
+        ],
+        "p2_hand": [],
+        "p1_board": {
+          "Close": [
+            "olaf"
+          ],
+          "Ranged": [
+            "hjalmar"
+          ],
+          "Siege": []
+        },
+        "p2_board": {
+          "Close": [
+            "vernon_roche",
+            "blue_stripes_commando",
+            "blue_stripes_commando",
+            "blue_stripes_commando"
+          ],
+          "Ranged": [
+            "crinfrid_reavers_dragon_hunter",
+            "crinfrid_reavers_dragon_hunter"
+          ],
+          "Siege": [
+            "catapult",
+            "catapult"
+          ]
+        },
+        "p1_row_slots": {},
+        "p2_row_slots": {},
+        "p1_graveyard": [],
+        "p2_graveyard": [],
+        "p1_deck": [],
+        "p2_deck": []
+      }
+    },
+    {
+      "id": "p23_kambi_hemdall_r2_gambit",
+      "order": 23,
+      "difficulty": "Master",
+      "title_key": "puzzle.p23_kambi_hemdall_r2_gambit.title",
+      "desc_key": "puzzle.p23_kambi_hemdall_r2_gambit.desc",
+      "hint_key": "puzzle.p23_kambi_hemdall_r2_gambit.hint",
+      "goal": "WinMatch",
+      "goal_target": null,
+      "setup": {
+        "round": 2,
+        "p1_gems": 2,
+        "p2_gems": 1,
+        "p1_faction": "Skellige",
+        "p2_faction": "Monsters",
+        "p1_leader": "crach_an_craite",
+        "p2_leader": "eredin_king_of_the_wild_hunt",
+        "p1_leader_used": true,
+        "p2_leader_used": true,
+        "p1_passed": false,
+        "p2_passed": true,
+        "weather": [],
+        "p1_hand": [
+          "kambi",
+          "birna_bran",
+          "svanrige"
+        ],
+        "p2_hand": [
+          "geralt_of_rivia",
+          "cirilla_fiona_elen_riannon"
+        ],
+        "p1_board": {
+          "Close": [],
+          "Ranged": [],
+          "Siege": []
+        },
+        "p2_board": {
+          "Close": [
+            "draug",
+            "imlerith"
+          ],
+          "Ranged": [
+            "leshen",
+            "toad"
+          ],
+          "Siege": []
+        },
+        "p1_row_slots": {},
+        "p2_row_slots": {},
+        "p1_graveyard": [
+          "clan_an_craite_warrior",
+          "clan_an_craite_warrior"
+        ],
+        "p2_graveyard": [],
+        "p1_deck": [],
+        "p2_deck": []
+      }
+    },
+    {
+      "id": "p24_emhyr_relentless_medic_loop",
+      "order": 24,
+      "difficulty": "Master",
+      "title_key": "puzzle.p24_emhyr_relentless_medic_loop.title",
+      "desc_key": "puzzle.p24_emhyr_relentless_medic_loop.desc",
+      "hint_key": "puzzle.p24_emhyr_relentless_medic_loop.hint",
+      "goal": "WinRound",
+      "goal_target": null,
+      "setup": {
+        "round": 3,
+        "p1_gems": 1,
+        "p2_gems": 1,
+        "p1_faction": "Nilfgaard",
+        "p2_faction": "NorthernRealms",
+        "p1_leader": "emhyr_the_relentless",
+        "p2_leader": "foltest_lord_commander_of_the_north",
+        "p1_leader_used": false,
+        "p2_leader_used": true,
+        "p1_passed": false,
+        "p2_passed": true,
+        "weather": [],
+        "p1_hand": [
+          "commanders_horn",
+          "decoy"
+        ],
+        "p2_hand": [],
+        "p1_board": {
+          "Close": [
+            "impera_brigade_guard",
+            "impera_brigade_guard",
+            "impera_brigade_guard"
+          ],
+          "Ranged": [],
+          "Siege": [
+            "morvran_voorhis"
+          ]
+        },
+        "p2_board": {
+          "Close": [
+            "vernon_roche",
+            "john_natalis",
+            "esterad_thyssen",
+            "geralt_of_rivia",
+            "cirilla_fiona_elen_riannon"
+          ],
+          "Ranged": [
+            "philippa_eilhart",
+            "crinfrid_reavers_dragon_hunter",
+            "crinfrid_reavers_dragon_hunter",
+            "crinfrid_reavers_dragon_hunter"
+          ],
+          "Siege": [
+            "ballista"
+          ]
+        },
+        "p1_row_slots": {},
+        "p2_row_slots": {},
+        "p1_graveyard": [
+          "impera_brigade_guard",
+          "black_infantry_archer"
+        ],
+        "p2_graveyard": [
+          "dun_banner_medic",
+          "catapult"
+        ],
+        "p1_deck": [],
+        "p2_deck": []
+      }
     }
   ]
 }

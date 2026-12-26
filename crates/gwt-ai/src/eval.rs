@@ -3,7 +3,9 @@
 //! Four-quadrant gem macro evaluation, card-advantage value curve, and Mulligan heuristics.
 //!
 //! Strictly aligns with `docs/07-ai-engine-and-gwi.md` §1:
-//! - `(2, 2)` R1 parity: high CA weight (~18 pts/card), spy/avenger priority, strategic pass.
+//! - `(2, 2)` R1 parity: calibrated CA weight (~8 pts/card, `gwent-web` `CARD_VALUE` scale) plus a
+//!   bounded round-stake board term so contesting R1 is never mathematically worse than an
+//!   opening pass; early low-score passes are penalized (cheap R1 steal + R2 dry pass threat).
 //! - `(2, 1)` R2 match point ahead: Dry Pass or spy-then-pass / low-cost bleed.
 //! - `(1, 2)` R2 survival: never suicidal-pass while trailing or tied.
 //! - `(1, 1)` R3 decider: CA weight = 0, pure point maximization.
@@ -11,10 +13,30 @@
 use std::collections::BTreeMap;
 
 use gwt_core::{
-    BotView, CardCatalog, CardDef, CardDefId, CardInstance, CombatRow, Faction, LeaderAbility,
-    MatchOutcome, MatchPhase, MatchState, PendingEffect, PlayerAction, RowSlotKind, Side,
-    WeatherKind,
+    BoardStrengthSummary, BotView, CardCatalog, CardDef, CardDefId, CardInstance, CombatRow,
+    Faction, LeaderAbility, MatchOutcome, MatchPhase, MatchState, PendingEffect, PlayerAction,
+    RowSlotKind, Side, WeatherKind,
 };
+
+/// R1 `(2, 2)` value of one card in hand (aligned with `gwent-web` `CARD_VALUE` ~ 6.4-8.5 scale).
+const R1_CARD_VALUE: f64 = 8.0;
+/// R1 `(2, 2)` macro stake of winning / losing the first round (in card-value points).
+const R1_ROUND_STAKE: f64 = 13.0;
+/// Average intrinsic value of an unknown hand card (matches `estimate_opponent_hand_value`).
+const AVG_HAND_CARD_VALUE: f64 = 7.5;
+/// Own board total below which an R1 pass with a near-full hand is considered a giveaway.
+const R1_EARLY_PASS_SCORE: i32 = 12;
+/// Hand size at or above which an R1 pass is considered "early".
+const R1_EARLY_PASS_HAND: usize = 7;
+
+/// Average board points one card from a hand of `len` cards worth `value` can convert.
+fn avg_card_threat(value: f64, len: usize) -> f64 {
+    if len == 0 || !value.is_finite() {
+        7.0
+    } else {
+        (value / len as f64).clamp(4.5, 11.0)
+    }
+}
 use serde::{Deserialize, Serialize};
 
 /// Public macro evaluation summary (`docs/05 §3.2`).
@@ -250,48 +272,78 @@ fn compute_quadrant_eval(ctx: &QuadrantContext) -> MacroEvaluation {
     };
 
     let (macro_value, scale) = match (ctx.gems_me, ctx.gems_opp) {
-        // Quadrant (2, 2): Round 1 parity — card advantage is king (w_ca ~ 18 pts/card).
+        // Quadrant (2, 2): Round 1 parity — calibrated CA (~8 pts/card) + bounded round stake.
         (2, 2) => {
-            let w_ca = 18.0;
-            let ca_term = f64::from(card_advantage) * w_ca + hand_quality_diff + leader_diff;
+            let w_ca = R1_CARD_VALUE;
+            // Count-normalized hand quality so card count is not double-weighted by `w_ca`.
+            let my_quality = ctx.my_hand_value - ctx.my_hand_len as f64 * AVG_HAND_CARD_VALUE;
+            let opp_quality = ctx.opp_hand_value - ctx.opp_hand_len as f64 * AVG_HAND_CARD_VALUE;
+            let quality_diff = (my_quality - opp_quality) * 0.45;
+            let ca_term = f64::from(card_advantage) * w_ca + quality_diff + leader_diff;
 
-            let board_term = if ctx.passed_opp && !ctx.passed_me {
-                if me_wins_now {
-                    // Already won R1 cleanly without spending another card.
-                    12.0 + nr_win_bonus
-                } else {
-                    let deficit = f64::from((ctx.opp_total - ctx.my_total + 1).max(0));
-                    let cards_needed = (deficit / 9.5).ceil();
-                    let push_val = if cards_needed <= ctx.my_hand_len as f64 {
-                        10.0 + nr_win_bonus - cards_needed * w_ca
+            let my_avg = avg_card_threat(ctx.my_hand_value, ctx.my_hand_len);
+            let opp_avg = avg_card_threat(ctx.opp_hand_value, ctx.opp_hand_len);
+            let win_val = R1_ROUND_STAKE + nr_win_bonus;
+            let lose_val = -R1_ROUND_STAKE - opp_nr_win_penalty;
+
+            let board_term = match (ctx.passed_me, ctx.passed_opp) {
+                (true, true) => {
+                    if me_wins_now {
+                        win_val
+                    } else if opp_wins_now {
+                        lose_val
                     } else {
-                        -12.0 - opp_nr_win_penalty
-                    };
-                    let concede_val = -10.0 - opp_nr_win_penalty;
-                    push_val.max(concede_val)
+                        0.0
+                    }
                 }
-            } else if ctx.passed_me && !ctx.passed_opp {
-                if opp_wins_now {
-                    // Opponent already beat our passed board for 0 more cards.
-                    -12.0 - opp_nr_win_penalty
-                } else {
-                    // Opponent must spend cards to catch our passed total or concede R1.
-                    let lead = f64::from((ctx.my_total - ctx.opp_total + 1).max(0));
-                    let opp_cards_needed = (lead / 9.5).ceil();
-                    let opp_pushes_val = if opp_cards_needed <= ctx.opp_hand_len as f64 {
-                        -10.0 - opp_nr_win_penalty + opp_cards_needed * w_ca
+                (false, true) => {
+                    if me_wins_now {
+                        // Already won R1 cleanly without spending another card.
+                        win_val
                     } else {
-                        12.0 + nr_win_bonus
-                    };
-                    let opp_concedes_val = 12.0 + nr_win_bonus;
-                    opp_pushes_val.min(opp_concedes_val)
+                        let deficit = f64::from((ctx.opp_total - ctx.my_total + 1).max(0));
+                        let cards_needed = (deficit / my_avg).ceil().max(1.0);
+                        if cards_needed <= ctx.my_hand_len as f64 {
+                            (win_val - cards_needed * w_ca).max(lose_val)
+                        } else {
+                            lose_val
+                        }
+                    }
                 }
-            } else {
-                // Neither passed: soft bounded score edge so R1 doesn't overcommit blindly.
-                f64::from(score_diff.clamp(-30, 30)) * 0.45
+                (true, false) => {
+                    let base = if opp_wins_now {
+                        // Opponent already beat our passed board for 0 more cards.
+                        lose_val
+                    } else {
+                        // Opponent must spend cards to catch our passed total or concede R1.
+                        let lead = f64::from((ctx.my_total - ctx.opp_total + 1).max(1));
+                        let opp_cards_needed = (lead / opp_avg).ceil().max(1.0);
+                        if opp_cards_needed > ctx.opp_hand_len as f64 {
+                            win_val
+                        } else {
+                            (lose_val + opp_cards_needed * w_ca).min(win_val)
+                        }
+                    };
+                    // An early low-score pass with a near-full hand lets the opponent steal R1
+                    // for ~1 card and then Dry Pass R2 (Northern Realms even draws a card).
+                    let early_penalty = if ctx.my_total < R1_EARLY_PASS_SCORE
+                        && ctx.my_hand_len >= R1_EARLY_PASS_HAND
+                    {
+                        8.0 + opp_nr_win_penalty * 0.5
+                    } else {
+                        0.0
+                    };
+                    base - early_penalty
+                }
+                (false, false) => {
+                    // Neither passed: a live, unbanked lead converges to the round stake
+                    // (diminishing returns stop blind over-commitment) plus mild linear pressure.
+                    let diff = f64::from(score_diff.clamp(-60, 60));
+                    R1_ROUND_STAKE * (diff / 12.0).tanh() + 0.2 * diff.clamp(-30.0, 30.0)
+                }
             };
 
-            (ca_term + board_term + carryover_diff, 28.0)
+            (ca_term + board_term + carryover_diff, 24.0)
         }
 
         // Quadrant (2, 1): Round 2 Match Point Ahead — Dry Pass or Spy-then-Pass / safe bleed.
@@ -909,10 +961,47 @@ pub fn action_heuristic_score(
     action: PlayerAction,
     catalog: &CardCatalog,
 ) -> f64 {
+    let summary = state.scores(catalog);
+    action_heuristic_score_with_summary(state, side, action, catalog, &summary)
+}
+
+/// Counts cards `side` has committed to the current round: own non-spy units on its rows plus
+/// its spies standing on the opponent's rows.
+#[must_use]
+pub fn round_cards_committed_state(state: &MatchState, side: Side, catalog: &CardCatalog) -> usize {
+    let mut count = 0usize;
+    for row in CombatRow::ALL {
+        count += state
+            .board
+            .row(side, row)
+            .units
+            .iter()
+            .filter(|u| catalog.get(u.def_id).is_none_or(|d| !d.has_spy()))
+            .count();
+        count += state
+            .board
+            .row(side.opponent(), row)
+            .units
+            .iter()
+            .filter(|u| catalog.get(u.def_id).is_some_and(CardDef::has_spy))
+            .count();
+    }
+    count
+}
+
+/// Same as [`action_heuristic_score`] but reuses a precomputed board strength `summary`
+/// (rollouts compute it once per ply instead of once per candidate action).
+#[must_use]
+pub fn action_heuristic_score_with_summary(
+    state: &MatchState,
+    side: Side,
+    action: PlayerAction,
+    catalog: &CardCatalog,
+    summary: &BoardStrengthSummary,
+) -> f64 {
     let opp = side.opponent();
     let me_p = state.player(side);
     let opp_p = state.player(opp);
-    let summary = state.scores(catalog);
     let my_total = summary.side_total(side) as i32;
     let opp_total = summary.side_total(opp) as i32;
     let score_diff = my_total - opp_total;
@@ -942,32 +1031,52 @@ pub fn action_heuristic_score(
     match action {
         PlayerAction::Pass => {
             match (me_p.gems, opp_p.gems) {
-                // R1 (2, 2): Pass immediately if opp passed and we win; or strategically pass if
-                // far behind / far ahead (unless we have a free Spy/Decoy-Spy to cash first).
+                // R1 (2, 2): mirror `gwent-legacy` Normal pacing — contest the round with units,
+                // pass only from a safe lead, a hopeless deficit, or when saving the last units.
                 (2, 2) => {
                     if opp_p.passed {
                         if me_wins_now {
                             return 120.0;
                         }
                         let deficit = opp_total - my_total;
+                        let potential: i32 = me_p
+                            .hand
+                            .iter()
+                            .filter_map(|c| catalog.get(c.def_id))
+                            .filter(|d| d.is_unit() && !d.has_spy())
+                            .map(|d| i32::from(d.base_strength))
+                            .sum();
+                        if deficit >= potential {
+                            return 60.0;
+                        }
                         if deficit >= 16 {
-                            return 55.0;
+                            return 40.0;
                         }
                         return -15.0;
                     }
                     if has_spy_in_hand || (has_decoy_in_hand && has_board_spy_for_decoy) {
                         return -30.0;
                     }
-                    if score_diff <= -20 && me_p.hand.len() >= opp_p.hand.len() {
-                        return 75.0;
+                    let my_len = me_p.hand.len();
+                    let units_in_hand = me_p
+                        .hand
+                        .iter()
+                        .filter(|c| catalog.get(c.def_id).is_some_and(CardDef::is_unit))
+                        .count();
+                    let committed = round_cards_committed_state(state, side, catalog);
+                    if score_diff >= 26 && my_len <= opp_p.hand.len() {
+                        return 60.0;
                     }
                     if score_diff <= -28 {
-                        return 68.0;
+                        return 65.0;
                     }
-                    if score_diff >= 24 && me_p.hand.len() <= opp_p.hand.len() {
-                        return 48.0;
+                    if units_in_hand <= 3 && committed >= 2 {
+                        return 45.0;
                     }
-                    -22.0
+                    if my_len >= R1_EARLY_PASS_HAND || committed < 2 {
+                        return -60.0;
+                    }
+                    -35.0
                 }
                 // R2 (2, 1): Dry Pass is gold unless we have a Spy / Decoy-Spy to play first
                 // or opponent already passed and we can win 2-0!

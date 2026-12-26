@@ -27,6 +27,7 @@ const EMBEDDED_CARDS_JSON: &str = include_str!("../../../assets/data/cards.v1.js
 const EMBEDDED_WORLD_JSON: &str = include_str!("../../../assets/data/world.v1.json");
 const EMBEDDED_PUZZLES_JSON: &str = include_str!("../../../assets/data/puzzles.v1.json");
 const EMBEDDED_TUTORIALS_JSON: &str = include_str!("../../../assets/data/tutorials.v1.json");
+const EMBEDDED_BANTER_JSON: &str = include_str!("../../../assets/data/banter.v1.json");
 const EMBEDDED_I18N_JSON: &str = include_str!("../../../assets/i18n/i18n.v1.json");
 
 #[inline]
@@ -94,6 +95,24 @@ pub struct TutorialChapterMeta {
     pub summary_key: String,
 }
 
+/// Tavern banter i18n keys for a canonical named NPC (`assets/data/banter.v1.json`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct NpcBanter {
+    pub npc_id: String,
+    pub opening_key: String,
+    pub win_key: String,
+    pub lose_key: String,
+}
+
+/// Resolved localized tavern banter lines for a named NPC.
+#[derive(Debug, Clone)]
+pub struct NpcBanterLines<'a> {
+    pub npc_name: &'a str,
+    pub opening: &'a str,
+    pub npc_win: &'a str,
+    pub npc_lose: &'a str,
+}
+
 pub struct Data {
     pub catalog: CardCatalog,
     pub world: WorldCatalog,
@@ -104,6 +123,7 @@ pub struct Data {
     pub puzzles: Vec<PuzzleDef>,
     pub tutorials: Vec<TutorialLessonDef>,
     pub tutorial_chapters: Vec<TutorialChapterMeta>,
+    pub banter: BTreeMap<String, NpcBanter>,
 }
 
 impl Data {
@@ -117,6 +137,7 @@ impl Data {
             "data/tutorials.v1.json",
             EMBEDDED_TUTORIALS_JSON,
         )?;
+        let banter_json = read_override(assets_dir, "data/banter.v1.json", EMBEDDED_BANTER_JSON)?;
         let i18n_json = read_override(assets_dir, "i18n/i18n.v1.json", EMBEDDED_I18N_JSON)?;
 
         let catalog = parse_cards_catalog(&cards_json)?;
@@ -125,6 +146,7 @@ impl Data {
             parse_world_bundle(&world_json, &catalog)?;
         let puzzles = parse_puzzles_catalog(&puzzles_json, &catalog)?;
         let (tutorials, tutorial_chapters) = parse_tutorials_catalog(&tutorials_json, &catalog)?;
+        let banter = parse_banter_catalog(&banter_json)?;
 
         Ok(Self {
             catalog,
@@ -136,6 +158,22 @@ impl Data {
             puzzles,
             tutorials,
             tutorial_chapters,
+            banter,
+        })
+    }
+
+    pub fn npc_banter(&self, locale: Locale, npc_id: &str) -> Option<NpcBanterLines<'_>> {
+        let entry = self.banter.get(npc_id)?;
+        let npc_name = self
+            .world
+            .npc(npc_id)
+            .map(|n| self.tr(locale, &n.name_key))
+            .unwrap_or(entry.npc_id.as_str());
+        Some(NpcBanterLines {
+            npc_name,
+            opening: self.tr(locale, &entry.opening_key),
+            npc_win: self.tr(locale, &entry.win_key),
+            npc_lose: self.tr(locale, &entry.lose_key),
         })
     }
 
@@ -1931,4 +1969,22 @@ fn parse_tutorials_catalog(
     }
 
     Ok((drills_out, chapters_out))
+}
+
+#[derive(Deserialize)]
+struct RawBanterCatalog {
+    schema_version: u8,
+    entries: Vec<NpcBanter>,
+}
+
+fn parse_banter_catalog(json: &str) -> Result<BTreeMap<String, NpcBanter>> {
+    let raw: RawBanterCatalog = serde_json::from_str(json)?;
+    if raw.schema_version != 1 {
+        return Err(format!("unsupported banter schema version {}", raw.schema_version).into());
+    }
+    let mut map = BTreeMap::new();
+    for entry in raw.entries {
+        map.insert(entry.npc_id.clone(), entry);
+    }
+    Ok(map)
 }

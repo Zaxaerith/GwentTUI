@@ -20,7 +20,7 @@ use crate::widgets::{
     format_progress_bar, render_panel, render_panel_styled, truncate_ellipsis, wrap_text_width,
 };
 use gwt_ai::{CoachMoveFeedback, CoachRating, CoachReport};
-use gwt_core::{CombatRow, MatchOutcome, ReplayPlayer, ReplayRecord, Side};
+use gwt_core::{CombatRow, MatchOutcome, PlayerAction, ReplayPlayer, ReplayRecord, Side};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Position, Rect},
@@ -32,6 +32,16 @@ pub struct ReplaysHits {
     pub list_rows: Vec<(HitRect, usize)>,
     pub button_rects: Vec<HitRect>,
     pub timeline_rect: Option<HitRect>,
+}
+
+pub enum ReplaysEvent {
+    Close,
+    LaunchWhatIf {
+        record: Box<ReplayRecord>,
+        target_ply: u32,
+        override_action: Option<PlayerAction>,
+        action_label: String,
+    },
 }
 
 pub struct ActiveReplayView {
@@ -106,7 +116,45 @@ impl ReplaysCoachState {
         }
     }
 
-    pub fn handle_action(&mut self, action: InputAction, data: &Data, storage: &Storage) -> bool {
+    pub fn build_what_if_event(&self, data: &Data, locale: Locale) -> Option<ReplaysEvent> {
+        let view = self.active.as_ref()?;
+        let steps = &view.player.record().steps;
+        if steps.is_empty() {
+            return None;
+        }
+        let cur = view.player.cursor();
+        let state = view.player.state();
+        if let Some(report) = &view.report
+            && let Some(fb) = report
+                .moves
+                .iter()
+                .find(|m| m.ply as usize == cur)
+                .or_else(|| report.moves.get(cur.saturating_sub(1)))
+        {
+            let label = data.format_action(fb.recommended_action, state, locale);
+            return Some(ReplaysEvent::LaunchWhatIf {
+                record: Box::new(view.player.record().clone()),
+                target_ply: fb.ply,
+                override_action: Some(fb.recommended_action),
+                action_label: label,
+            });
+        }
+        let step = steps.get(cur).or_else(|| steps.last())?;
+        Some(ReplaysEvent::LaunchWhatIf {
+            record: Box::new(view.player.record().clone()),
+            target_ply: step.ply,
+            override_action: None,
+            action_label: pick4(locale, "自由接管", "自由接管", "Take Over", "自由操作").to_owned(),
+        })
+    }
+
+    pub fn handle_action(
+        &mut self,
+        action: InputAction,
+        data: &Data,
+        storage: &Storage,
+        locale: Locale,
+    ) -> Option<ReplaysEvent> {
         if let Some(view) = &mut self.active {
             let total = view.player.total_steps();
             match action {
@@ -127,10 +175,10 @@ impl ReplaysCoachState {
                     let _ = view.player.seek(next, &data.catalog);
                 }
                 InputAction::MoveUp => {
-                    self.button_cursor = (self.button_cursor + 3) % 4;
+                    self.button_cursor = (self.button_cursor + 4) % 5;
                 }
                 InputAction::MoveDown => {
-                    self.button_cursor = (self.button_cursor + 1) % 4;
+                    self.button_cursor = (self.button_cursor + 1) % 5;
                 }
                 InputAction::Confirm => match self.button_cursor {
                     0 => {
@@ -142,6 +190,9 @@ impl ReplaysCoachState {
                         let _ = view.player.seek(next, &data.catalog);
                     }
                     2 => {
+                        return self.build_what_if_event(data, locale);
+                    }
+                    3 => {
                         let _ = view.player.seek(0, &data.catalog);
                     }
                     _ => {
@@ -159,7 +210,7 @@ impl ReplaysCoachState {
                 }
                 _ => {}
             }
-            return false;
+            return None;
         }
 
         let len = self.entries.len();
@@ -199,16 +250,16 @@ impl ReplaysCoachState {
                     match self.button_cursor {
                         0 => self.open_selected(data),
                         1 => self.refresh(storage),
-                        _ => return true,
+                        _ => return Some(ReplaysEvent::Close),
                     }
                 } else {
                     self.open_selected(data);
                 }
             }
-            InputAction::Cancel | InputAction::Quit => return true,
+            InputAction::Cancel | InputAction::Quit => return Some(ReplaysEvent::Close),
             _ => {}
         }
-        false
+        None
     }
 
     pub fn handle_hover(&mut self, pos: Position) {
@@ -231,7 +282,13 @@ impl ReplaysCoachState {
         }
     }
 
-    pub fn handle_click(&mut self, pos: Position, data: &Data, storage: &Storage) -> bool {
+    pub fn handle_click(
+        &mut self,
+        pos: Position,
+        data: &Data,
+        storage: &Storage,
+        locale: Locale,
+    ) -> Option<ReplaysEvent> {
         if let Some(view) = &mut self.active {
             if let Some(tr) = self.hits.timeline_rect
                 && tr.contains(pos)
@@ -241,13 +298,13 @@ impl ReplaysCoachState {
                 let rel = usize::from(pos.x.saturating_sub(tr.x));
                 let target = (rel * total) / usize::from(tr.width - 1);
                 let _ = view.player.seek(target.min(total), &data.catalog);
-                return false;
+                return None;
             }
             if let Some(i) = hover_index(&self.hits.button_rects, pos) {
                 self.button_cursor = i;
-                return self.handle_action(InputAction::Confirm, data, storage);
+                return self.handle_action(InputAction::Confirm, data, storage, locale);
             }
-            return false;
+            return None;
         }
         if let Some(idx) = self
             .hits
@@ -261,7 +318,7 @@ impl ReplaysCoachState {
             if already_focused {
                 self.open_selected(data);
             }
-            return false;
+            return None;
         }
         if let Some(i) = hover_index(&self.hits.button_rects, pos) {
             self.button_cursor = i;
@@ -269,10 +326,10 @@ impl ReplaysCoachState {
             match i {
                 0 => self.open_selected(data),
                 1 => self.refresh(storage),
-                _ => return true,
+                _ => return Some(ReplaysEvent::Close),
             }
         }
-        false
+        None
     }
 
     pub fn render(
@@ -905,42 +962,38 @@ impl ReplaysCoachState {
             }
         }
 
-        let b0 = pick4(
+        let b0 = pick4(locale, "[←] 上手", "[←] 上手", "[←] Prev", "[←] 前手");
+        let b1 = pick4(locale, "[→] 下手", "[→] 下手", "[→] Next", "[→] 次手");
+        let b2 = pick4(
             locale,
-            "[←] 上一手",
-            "[←] 上一手",
-            "[←] Prev Ply",
-            "[←] 前の手",
+            "[W] 试演推荐手",
+            "[W] 試演推薦手",
+            "[W] What-If",
+            "[W] 推奨手試演",
         );
-        let b1 = pick4(
+        let b3 = pick4(locale, "回开局", "回開局", "Ply 0", "最初");
+        let b4 = pick4(
             locale,
-            "[→] 下一手",
-            "[→] 下一手",
-            "[→] Next Ply",
-            "[→] 次の手",
-        );
-        let b2 = pick4(locale, "回到开局", "回到開局", "Reset Ply 0", "最初へ");
-        let b3 = pick4(
-            locale,
-            "[Esc] 录像列表",
-            "[Esc] 錄像列表",
-            "[Esc] Replay List",
-            "[Esc] 一覧へ",
+            "[Esc] 列表",
+            "[Esc] 列表",
+            "[Esc] List",
+            "[Esc] 一覧",
         );
         let specs = [
             ButtonSpec::new(b0, theme.accent),
             ButtonSpec::new(b1, theme.accent),
-            ButtonSpec::new(b2, theme.hero_gold),
-            ButtonSpec::new(b3, theme.border),
+            ButtonSpec::new(b2, theme.buff_green).enabled(total > 0),
+            ButtonSpec::new(b3, theme.hero_gold),
+            ButtonSpec::new(b4, theme.border),
         ];
         self.hits.button_rects = render_button_bar(
             frame,
             outer[2],
             &specs,
-            self.button_cursor,
+            self.button_cursor.min(4),
             true,
             ButtonOrientation::Horizontal,
-            2,
+            1,
             theme,
             glyphs,
         );
