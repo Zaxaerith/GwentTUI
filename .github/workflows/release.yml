@@ -233,6 +233,7 @@ jobs:
           import os
           import re
           from pathlib import Path
+          from textwrap import dedent
 
           tag = os.environ["RELEASE_TAG"]
           version = tag[1:] if tag.startswith("v") else tag
@@ -279,40 +280,41 @@ jobs:
               if previous
               else "[commit history](https://github.com/{}/commits/{})".format(repository, tag)
           )
-          notes = """# Witcher 3 Gwent TUI {tag}
+          notes = dedent("""\
+          # Witcher 3 Gwent TUI {tag}
 
-**Version:** `{version}` · **Release date:** {release_date}
+          **Version:** `{version}` · **Release date:** {release_date}
 
-## What's Changed
+          ## What's Changed
 
-{entries}
+          {entries}
 
-## Prebuilt Archives (5 Platforms)
+          ## Prebuilt Archives (5 Platforms)
 
-| Platform | Archive | Checksum | Contents |
-| --- | --- | --- | --- |
-{platform_rows}
+          | Platform | Archive | Checksum | Contents |
+          | --- | --- | --- | --- |
+          {platform_rows}
 
-Verify a Linux/macOS archive with `sha256sum -c <archive>.sha256`. On Windows PowerShell, compare `(Get-FileHash .\\<archive>.zip -Algorithm SHA256).Hash.ToLower()` with the value in the matching `.sha256` file.
+          Verify a Linux/macOS archive with `sha256sum -c <archive>.sha256`. On Windows PowerShell, compare `(Get-FileHash .\\<archive>.zip -Algorithm SHA256).Hash.ToLower()` with the value in the matching `.sha256` file.
 
-## Quick Start
+          ## Quick Start
 
-Extract the archive, open a terminal in its directory, and run:
+          Extract the archive, open a terminal in its directory, and run:
 
-```sh
-./gwt
-./gwt --preview
-./gwt-engine --arena --games 2 --json
-```
+          ```sh
+          ./gwt
+          ./gwt --preview
+          ./gwt-engine --arena --games 2 --json
+          ```
 
-On Windows, run `gwt.exe`, `gwt.exe --preview`, and `gwt-engine.exe --arena --games 2 --json`.
+          On Windows, run `gwt.exe`, `gwt.exe --preview`, and `gwt-engine.exe --arena --games 2 --json`.
 
-## Full Changelog
+          ## Full Changelog
 
-Compare changes since the previous release: {compare}
+          Compare changes since the previous release: {compare}
 
-Original project code and `source: original-gwt` pixel art are licensed under **GPL-3.0-only**. Witcher names and properties belong to their respective rights holders. This is an unofficial fan project, not affiliated with or endorsed by CD PROJEKT RED or Andrzej Sapkowski.
-""".format(
+          Original project code and `source: original-gwt` pixel art are licensed under **GPL-3.0-only**. Witcher names and properties belong to their respective rights holders. This is an unofficial fan project, not affiliated with or endorsed by CD PROJEKT RED or Andrzej Sapkowski.
+          """).format(
               tag=tag,
               version=version,
               release_date=release_date,
