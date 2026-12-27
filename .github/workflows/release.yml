@@ -226,17 +226,17 @@ jobs:
           test "$count" -eq 10
       - name: Generate release notes from CHANGELOG.md
         env:
-          GITHUB_REF_NAME: ${{ github.ref_name }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_REPOSITORY: ${{ github.repository }}
         run: |
           python - <<'PY'
           import os
           import re
           from pathlib import Path
 
-          tag = os.environ["GITHUB_REF_NAME"]
+          tag = os.environ["RELEASE_TAG"]
           version = tag[1:] if tag.startswith("v") else tag
-          repository = os.environ["GITHUB_REPOSITORY"]
+          repository = os.environ["RELEASE_REPOSITORY"]
           changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
           headings = list(re.finditer(r"(?m)^## \[([^\]]+)\] - (.+)$", changelog))
           current = next(
