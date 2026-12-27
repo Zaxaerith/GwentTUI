@@ -2,6 +2,15 @@
 
 Notable changes to Witcher 3 Gwent TUI are documented here.
 
+## [1.2.1] - 2026-12-27
+
+### Added
+
+- Added an original 16-bit pixel application icon as a text-based `.px v3` sprite.
+- Embedded the Windows `.exe` application icon as a native Win32 resource at compile time using a zero-dependency Rust build script; no binary icon file is required in the repository.
+- Reworked the public README with bilingual project branding, feature and game-mode summaries, five-platform downloads, controls, build/CLI/GWI/arena references, and licensing information.
+- Added automated, formatted GitHub Release Notes generated from the matching version section in this changelog.
+
 ## [1.2.0] - 2026-12-26
 
 ### Added

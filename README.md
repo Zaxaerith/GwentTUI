@@ -1,43 +1,89 @@
+<div align="center">
+
 # Witcher 3 Gwent TUI
 
-Witcher 3 Gwent TUI (`gwt`) is an offline, native Rust terminal implementation of the Gwent card game found in *The Witcher 3: Wild Hunt*. The workspace also builds `gwt-engine`, a standalone macro-strategy and puzzle-solving engine that communicates over the line-oriented GWI v1 stdio protocol.
+### 原版昆特牌 · 终端里的大陆之旅
+### Faithful Witcher 3 Gwent, played in your terminal
 
-The project targets the Complete Edition 1.31 / 4.04 card pool and rules: 185 canonical card entries, consisting of 22 leaders, 150 deck-buildable units, 9 special/weather cards, and 4 tokens. It is an unofficial fan project and is not affiliated with CD PROJEKT RED.
+[![CI](https://github.com/Zaxaerith/GwentTUI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Zaxaerith/GwentTUI/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/Zaxaerith/GwentTUI?label=release)](https://github.com/Zaxaerith/GwentTUI/releases/latest)
+[![License](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-2024-orange.svg)](https://www.rust-lang.org/)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20x64%2BARM64%20%7C%20macOS%20x64%2BARM64-lightgrey.svg)](#download-prebuilt-binaries)
+[![Locales](https://img.shields.io/badge/locales-4-8A63D2.svg)](#highlights--game-modes)
 
-## Features
+**An offline, native Rust terminal game inspired by the original Gwent in _The Witcher 3: Wild Hunt_.**<br>
+**离线运行的原生 Rust 终端游戏，忠实呈现《巫师 3：狂猎》中的昆特牌。**
 
-- **Original-game card pool and rules**: 5 factions with their original faction abilities, 22 leader abilities, round-based play, and a deterministic rules core:
-  - **Northern Realms** draws a card after winning a round.
-  - **Nilfgaard** wins a non-mirror tie.
-  - **Scoia'tael** chooses who takes the first turn.
-  - **Monsters** keeps one eligible unit on the board between rounds.
-  - **Skellige** revives up to two eligible units from its graveyard at the start of round three.
+</div>
 
-  This project does not add custom card abilities or use mechanics from the standalone online *Gwent* game.
-- **Full terminal game**: Ratatui interface with keyboard, mouse, and gamepad input; includes local matches, AI vs AI spectator mode, career (with 22-settlement map selection, visual tournament brackets, and Miraculous Guide quick source jumps), deck building, collection, puzzles, tutorials, daily play, workshop, achievements, replays, and post-match Coach review with What-If branch play.
-- **Global Free Mode & Career Mode**: Switch between progression-locked Career Mode and Free Mode (`free_mode` in `settings.json`, toggled from the header mode pill, screen shortcut, or Settings). Free Mode opens all 185 cards, 22 leaders, 8 named custom deck slots (`free_decks` in `progress.v1.json`) with preset cloning, sorting/ability filtering, tactical curve & muster analytics, portable `gwd1:` share codes (OSC 52), all 6 regions, both 4-round tournaments, and sparring against any of the 72 canonical NPC opponents without modifying career unlocks, crowns, or achievements.
-- **Tavern Draft Arena & Gauntlet**: Play the 26-round 3-pick Tavern Draft Arena (5-win / 3-loss run with medals and save-and-resume support) or test your deck in the endless Tavern Gauntlet win-streak challenge.
-- **Expanded official puzzles & Tavern Banter**: 24 verified puzzles (including 6 *Blood and Wine* themed challenges across `[4/6/7/7]` tiers) and 32 named NPC banter sets across all four locales.
-- **Sturdier AI & livelier battlefield**: Macro-strategy, R1 anti-forfeit Pass valuation, and Master-level Bayesian inference operate strictly on masked `BotView` data; the six-row battlefield, raised hand, and Mulligan exchange modal show full pixel-portrait card faces with event animations and round-result banners.
-- **Standalone AI engine & benchmark arena**: `gwt-engine` offers macro-strategy search, legal-action and position-evaluation commands, puzzle solving through GWI v1, and headless self-play benchmarking via `--arena`.
-- **Original pixel-art assets & local override tools**: 201 original `.px v3` sprites, including all 185 card entries, 22 leader portraits, faction emblems, UI art, and a Continent map. Character portraits use an original 16-bit, Final Fantasy Record Keeper (FFRK)-inspired chibi presentation; monsters, heraldry, and maps use original pixel-art designs. No game-extracted artwork is included. Local custom overrides can be batch-converted into `assets_override/` with `tools/img2px.py --batch` (and `--map-clean` for maps).
-- **Four locales**: Simplified Chinese (`zh-CN`), Traditional Chinese (`zh-TW`), English (`en`), and Japanese (`ja`).
-- **Terminal-friendly rendering**: TrueColor half-block rendering with a text-only fallback, seven themes including a monochrome high-contrast theme, and a standalone sprite gallery.
-- **Local-first and private**: No network or audio dependencies. AI and external engines receive masked `BotView` position data rather than unrevealed opponent information.
+## Highlights & Game Modes
 
-## Prebuilt binaries (5 platforms)
+- **Original rules and card pool** — 185 canonical entries: 22 leaders, 150 deck-buildable units, 9 special/weather cards, and 4 tokens. Five original factions retain their distinct passives. No standalone online _Gwent_ mechanics or custom card rules.
+- **Career across the Continent** — 72 named NPC opponents, 22 settlements across six regions, collectible rewards, and two four-round tournaments.
+- **Global Free Mode** — Play without changing career unlocks or rewards. Build and name up to eight decks, clone presets, inspect deck analytics, and exchange portable `gwd1:` deck codes.
+- **Tavern Draft Arena** — Draft from 26 rounds of three-card picks and pursue a five-win / three-loss run.
+- **Tavern Gauntlet** — An endless win-streak challenge with escalating opponents.
+- **Puzzle & learning modes** — 24 verified official puzzles and five interactive lessons with 16 exercises.
+- **Coach & What-If** — Review replays after a match and branch into an alternative line you can play yourself.
+- **AI spectator & benchmark** — Watch AI opponents in the game or run deterministic headless self-play with `gwt-engine --arena`.
+- **Tavern Banter** — Opening, victory, and defeat lines for 32 named characters, localized in four languages.
+- **Terminal presentation** — Keyboard, mouse, and gamepad support; seven themes; TrueColor pixel rendering with a text-only fallback; and a standalone sprite gallery.
 
-Tagged releases publish archives and SHA-256 checksums for five targets:
+The five faction passives follow the original game: Northern Realms draws after winning a round; Nilfgaard wins a non-mirror tie; Scoia'tael chooses who goes first; Monsters keeps an eligible unit between rounds; and Skellige revives up to two eligible units at the start of round three.
 
-- `windows-x86_64` (`.zip`)
-- `linux-x86_64` (`.tar.gz`)
-- `linux-aarch64` (`.tar.gz`, built natively on `ubuntu-24.04-arm`)
-- `macos-x86_64` (`.tar.gz`, built natively on `macos-15-intel`)
-- `macos-aarch64` (`.tar.gz`, cross-compiled on `macos-15-intel` and verified with `lipo -info` / `file`)
+## Screenshots Showcase
+
+> **Screenshots welcome.** Add Windows Terminal captures here after field testing. Upload them as GitHub `user-attachments` and link them in this section; the repository intentionally contains no screenshot or other raw image binaries.
+>
+> Suggested captures: title screen, six-row match board, Continent career map, leader profile, and the sprite gallery.
+
+## Download Prebuilt Binaries
+
+Tagged releases provide these five platform archives, each accompanied by a `.sha256` checksum file:
+
+| Platform archive | Target |
+| --- | --- |
+| `gwt-windows-x86_64.zip` | Windows x86_64 |
+| `gwt-linux-x86_64.tar.gz` | Linux x86_64 |
+| `gwt-linux-aarch64.tar.gz` | Linux ARM64 |
+| `gwt-macos-x86_64.tar.gz` | macOS Intel |
+| `gwt-macos-aarch64.tar.gz` | macOS Apple Silicon |
+
+Get the latest assets from [GitHub Releases](https://github.com/Zaxaerith/GwentTUI/releases/latest). Each archive contains `gwt`, `gwt-engine`, `LICENSE`, `NOTICE`, `README.md`, and `CHANGELOG.md`.
+
+Verify a downloaded checksum from the archive's directory:
+
+```sh
+sha256sum -c gwt-linux-x86_64.tar.gz.sha256
+```
+
+On Windows PowerShell, compare the archive hash with the value in its `.sha256` file:
+
+```powershell
+(Get-FileHash .\gwt-windows-x86_64.zip -Algorithm SHA256).Hash.ToLower()
+```
+
+## Controls & Shortcuts
+
+| Action | Keyboard | Mouse | Xbox / PlayStation / Switch |
+| --- | --- | --- | --- |
+| Navigate | Arrows, `W`/`A`/`S`/`D`, or `K`/`J`/`H`/`L` | Hover / wheel | D-pad / left stick |
+| Confirm / select | `Enter` or `Z` | Hover then left-click | `A` / `×` / `B` |
+| Cancel / back | `Esc` or `Backspace` | — | `B` / `○` / `A` |
+| Use leader | `X` | Click the leader control | `X` / `□` / `Y` |
+| Pass this round | By default, `P` opens confirmation; hold `Space` for 600 ms | Use the Pass control | `Y` / `△` / `X` (hold) |
+| Toggle Career / Free Mode | `F` on supported screens | Click the mode pill where shown | Click the mode pill |
+| Inspect / cycle tabs | `I` or `Tab`; `[` / `]` | Click a tab | `Select`; `LB` / `L1` / `L` and `RB` / `R1` / `R` |
+| Reload external sprites | `Ctrl+R` | — | — |
+| Cycle theme / locale | `T` / `O` | Settings | — |
+| Quit | `Q` or `Ctrl+C` | — | — |
+
+Gamepad prompts adapt to Xbox, PlayStation, and Switch glyph styles. Confirm and cancel can be swapped in Settings. Pass protection is configurable: the default mode offers both a `[P]` confirmation modal and a 600 ms hold (`Space` or the mapped gamepad button); Settings also offers modal-only and hold-only modes.
 
 ## Build
 
-Install the stable Rust toolchain (Rust 2024 Edition support) and Python 3 for the asset checks. On Linux, install `pkg-config` and `libudev-dev` for gamepad support.
+Install the stable Rust toolchain with Rust 2024 Edition support. Python 3 is needed for the data and asset checks. On Linux, install `pkg-config` and `libudev-dev` for gamepad support.
 
 From the repository root:
 
@@ -50,94 +96,82 @@ cargo build --release --locked -p gwt-ai --bin gwt-engine
 cargo build --release --locked -p gwt-tui --bin gwt
 ```
 
-The binaries are written to `target/release/` (`.exe` suffix on Windows). Run `gwt --help` for all available options.
+The executables are written to `target/release/` (`.exe` suffix on Windows). On Windows, the build embeds the application icon by converting the original text-based `.px v3` sprite into a Win32 resource at compile time; no icon binary is stored in the repository.
 
-## Run
+## Run & CLI Options
 
 ```sh
-# Launch the terminal game
+# Launch the game or its pixel-art gallery
 target/release/gwt
-
-# Browse the embedded pixel art
 target/release/gwt --preview
 
-# Select locale and theme
+# Choose language and theme
 target/release/gwt --lang en --theme northern-steel
 
-# Use an external GWI v1 engine as the second player
+# Use the bundled engine or sample Python bot as the second player
 target/release/gwt --engine-p2 "target/release/gwt-engine"
-
-# Start the included sample bot instead
 target/release/gwt --engine-p2 "python tools/sample_gwi_bot.py"
 
-# Run a headless AI vs AI benchmark arena and output JSON
-target/release/gwt-engine --arena --games 2 --p1 NR --p2 NG --diff-p1 Adept --diff-p2 Adept --seed 42 --json
-
-# Batch-convert local custom PNG overrides into assets_override/sprites/
-python tools/img2px.py --batch ./my_pngs --out-dir assets_override/sprites --map-clean
+# Run two deterministic self-play games and print JSON results
+target/release/gwt-engine --arena --games 2 --p1 NR --p2 NG --seed 42 --json
 ```
 
-On Windows, use `target\release\gwt.exe` and `target\release\gwt-engine.exe` (or the paths in the downloaded release archive).
-
-### CLI options
-
 | Option | Description |
 | --- | --- |
-| `--lang <CODE>` | Startup language: `zh-CN`, `zh-TW`, `en`, or `ja` |
-| `--theme <NAME>` | Startup theme: `tavern-oak`, `northern-steel`, `nilfgaard-gold`, `brokilon-moss`, `wild-hunt-frost`, `toussaint-wine`, or `monochrome` |
-| `--engine-p2 <CMD>` | Run an external GWI v1 stdio engine as the second-player opponent |
-| `--assets-dir <DIR>` | Load external data/assets and `.px v3` sprites; sprites can be reloaded in-game |
-| `--save-dir <DIR>` | Override the local settings and save directory |
-| `--original-art-only` | Restrict sprite loading to `original-gwt` artwork |
-| `--preview` | Launch the standalone `.px v3` gallery |
-| `-V`, `--version` | Print version and license notice |
-| `-h`, `--help` | Print CLI usage |
+| `gwt --lang <CODE>` | Startup language: `zh-CN`, `zh-TW`, `en`, or `ja` |
+| `gwt --theme <NAME>` | Startup theme: `tavern-oak`, `northern-steel`, `nilfgaard-gold`, `brokilon-moss`, `wild-hunt-frost`, `toussaint-wine`, or `monochrome` |
+| `gwt --engine-p2 <CMD>` | Run an external GWI v1 stdio engine as the second-player opponent |
+| `gwt --assets-dir <DIR>` | Load external data and `.px v3` sprites |
+| `gwt --save-dir <DIR>` | Override the local settings and save directory |
+| `gwt --original-art-only` | Use only `original-gwt` sprites |
+| `gwt --preview` | Open the standalone `.px v3` gallery |
+| `gwt -V`, `--version` | Print the game version |
+| `gwt -h`, `--help` | Print game CLI help |
 
-### `gwt-engine --arena` options
+`gwt-engine --arena` accepts `--games <N>`, `--p1/--p2 <NR|NG|ST|MO|SK>`, `--diff-p1/--diff-p2 <Novice|Adept|Veteran|Master>`, `--seed <N>`, and `--json`. Without `--arena`, the engine starts its GWI v1 stdio loop.
 
-| Option | Description |
-| --- | --- |
-| `--games <N>` | Number of deterministic self-play games (default: `4`) |
-| `--p1 <NR\|NG\|ST\|MO\|SK>` | Player 1 faction (default: `NR`) |
-| `--p2 <NR\|NG\|ST\|MO\|SK>` | Player 2 faction (default: `NG`) |
-| `--diff-p1 <Novice\|Adept\|Veteran\|Master>` | Player 1 AI difficulty (default: `Adept`) |
-| `--diff-p2 <Novice\|Adept\|Veteran\|Master>` | Player 2 AI difficulty (default: `Adept`) |
-| `--seed <N>` | Base PRNG seed (default: `42`) |
-| `--json` | Emit machine-readable `ArenaReport` JSON |
+## GWI v1 Protocol
 
-## GWI v1 quick reference
+`gwt-engine` communicates using one command per line over stdin/stdout. A basic readiness handshake is:
 
-`gwt-engine` reads one command per line from stdin and writes responses to stdout. Start a session with `gwi` and `isready`; the engine replies with identification/options, `gwiok`, and `readyok`. Send `quit` to end the session.
+```text
+gwi
+isready
+```
 
-Common commands:
+The engine responds with its identity and options, followed by `gwiok` and `readyok`. Common commands:
 
 | Command | Purpose |
 | --- | --- |
-| `gwi` | Protocol handshake and engine options |
-| `isready` | Readiness check |
-| `gwinewgame` | Reset per-game state |
-| `setoption name Difficulty value <Novice\|Adept\|Veteran\|Master>` | Select search difficulty |
-| `setoption name Samples value <1-256>` | Set search sample count |
-| `setoption name Seed value <none\|INTEGER>` | Configure a reproducible search seed |
+| `gwi`, `isready`, `gwinewgame` | Handshake, readiness, and new-game reset |
+| `setoption name Difficulty value Adept` | Set search difficulty (`Novice`, `Adept`, `Veteran`, `Master`) |
+| `setoption name Samples value 8` | Set the search sample count (1–256) |
+| `setoption name Seed value none` | Clear the optional search seed |
 | `position gwpos v1:<JSON>` | Load a strictly masked `BotView` position |
-| `legal` / `eval` | List legal action tokens / return a macro evaluation |
-| `go [movetime MILLISECONDS\|infinite]` / `stop` | Search for an action / interrupt search |
-| `quit` | Stop and exit |
+| `legal`, `eval` | List legal action tokens or evaluate the current position |
+| `go`, `go movetime <MS>`, `go infinite`, `stop` | Search for an action and optionally interrupt it |
+| `quit` | Stop the current search and exit |
 
-Positions must be the masked `GWPos` representation (`kind: "masked"`); full or private game state is rejected. Search responses use `bestmove <token>`. For a minimal end-to-end handshake:
-
-```sh
-printf 'gwi\nisready\nquit\n' | target/release/gwt-engine
-```
-
-The included Python sample bot demonstrates the same stdio protocol and masked-position checks:
+Position payloads must be masked (`kind: "masked"`); full/private game state is rejected. Search results use `bestmove <token>`. The included Python bot demonstrates the protocol:
 
 ```sh
 python tools/sample_gwi_bot.py
 ```
 
-## License and disclaimer
+## Original Pixel Art & Offline Skins
+
+The project includes **202 original `.px v3` sprites**, including all 185 card entries, 22 leader portraits, faction emblems, UI art, the Continent map, and the application-icon artwork. Character portraits use original 16-bit, FFRK-inspired pixel art; monsters and heraldry use original designs.
+
+To convert your own local PNG artwork into override sprites (not into the public artwork directory):
+
+```sh
+python tools/img2px.py --batch ./my_pngs --out-dir assets_override/sprites --map-clean
+```
+
+`--map-clean` applies map margin/noise cleanup for map inputs. The converter labels outputs as `adapted-local`; it does not place those assets in the public `assets/sprites/` tree. No game-extracted image, audio, or other raw copyrighted binary is included in the repository.
+
+## License & Unofficial Fan Project
 
 Original GWT source code, tools, documentation, workflows, and `source: original-gwt` pixel art are licensed under **GPL-3.0-only**; see [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
-This is an unofficial, non-commercial fan project. It is not affiliated with, endorsed by, or sponsored by CD PROJEKT S.A., CD PROJEKT RED, or Andrzej Sapkowski. *The Witcher*, *The Witcher 3: Wild Hunt*, *Hearts of Stone*, *Blood and Wine*, and *Gwent* and related names and marks belong to their respective rights holders. No original game binaries, images, or audio are distributed by this project.
+Witcher names, characters, and setting belong to their respective rights holders. This is an unofficial, non-commercial fan project. It is not affiliated with, endorsed by, or sponsored by CD PROJEKT S.A., CD PROJEKT RED, or Andrzej Sapkowski.

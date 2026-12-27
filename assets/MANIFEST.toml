@@ -1341,6 +1341,13 @@ category = "maps"
 dimensions = ["160x90", "96x54"]
 
 [[sprites]]
+path = "assets/sprites/ui/app_icon.px"
+slug = "app_icon"
+source = "original-gwt"
+category = "ui"
+dimensions = ["32x40", "16x20"]
+
+[[sprites]]
 path = "assets/sprites/ui/card_back_mo.px"
 slug = "card_back_mo"
 source = "original-gwt"

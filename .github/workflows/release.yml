@@ -207,6 +207,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - uses: actions/download-artifact@v4
         with:
           path: release-assets
@@ -218,7 +224,106 @@ jobs:
           ls -la release-assets
           count="$(find release-assets -maxdepth 1 -type f | wc -l | tr -d ' ')"
           test "$count" -eq 10
+      - name: Generate release notes from CHANGELOG.md
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          version = tag[1:] if tag.startswith("v") else tag
+          repository = os.environ["GITHUB_REPOSITORY"]
+          changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          headings = list(re.finditer(r"(?m)^## \[([^\]]+)\] - (.+)$", changelog))
+          current = next(
+              (index for index, match in enumerate(headings) if match.group(1) == version),
+              None,
+          )
+          if current is None:
+              raise SystemExit("CHANGELOG.md has no exact version section for {}".format(tag))
+
+          heading = headings[current]
+          end = headings[current + 1].start() if current + 1 < len(headings) else len(changelog)
+          entries = changelog[heading.end():end].strip()
+          if not entries:
+              raise SystemExit("CHANGELOG.md version section for {} is empty".format(tag))
+          release_date = heading.group(2).strip()
+          previous = headings[current + 1].group(1) if current + 1 < len(headings) else None
+          platforms = [
+              ("Windows x86_64", "windows-x86_64", "zip"),
+              ("Linux x86_64", "linux-x86_64", "tar.gz"),
+              ("Linux ARM64", "linux-aarch64", "tar.gz"),
+              ("macOS Intel", "macos-x86_64", "tar.gz"),
+              ("macOS Apple Silicon", "macos-aarch64", "tar.gz"),
+          ]
+          download_root = "https://github.com/{}/releases/download/{}".format(repository, tag)
+          rows = []
+          for label, target, extension in platforms:
+              filename = "gwt-{}.{}".format(target, extension)
+              archive_url = "{}/{}".format(download_root, filename)
+              checksum_url = "{}.sha256".format(archive_url)
+              rows.append(
+                  "| {} | [`{}`]({}) | [SHA-256]({}) | Game, engine, license, notice, and docs |".format(
+                      label, filename, archive_url, checksum_url
+                  )
+              )
+
+          compare = (
+              "[`v{}`...`{}`](https://github.com/{}/compare/v{}...{})".format(
+                  previous, tag, repository, previous, tag
+              )
+              if previous
+              else "[commit history](https://github.com/{}/commits/{})".format(repository, tag)
+          )
+          notes = """# Witcher 3 Gwent TUI {tag}
+
+**Version:** `{version}` · **Release date:** {release_date}
+
+## What's Changed
+
+{entries}
+
+## Prebuilt Archives (5 Platforms)
+
+| Platform | Archive | Checksum | Contents |
+| --- | --- | --- | --- |
+{platform_rows}
+
+Verify a Linux/macOS archive with `sha256sum -c <archive>.sha256`. On Windows PowerShell, compare `(Get-FileHash .\\<archive>.zip -Algorithm SHA256).Hash.ToLower()` with the value in the matching `.sha256` file.
+
+## Quick Start
+
+Extract the archive, open a terminal in its directory, and run:
+
+```sh
+./gwt
+./gwt --preview
+./gwt-engine --arena --games 2 --json
+```
+
+On Windows, run `gwt.exe`, `gwt.exe --preview`, and `gwt-engine.exe --arena --games 2 --json`.
+
+## Full Changelog
+
+Compare changes since the previous release: {compare}
+
+Original project code and `source: original-gwt` pixel art are licensed under **GPL-3.0-only**. Witcher names and properties belong to their respective rights holders. This is an unofficial fan project, not affiliated with or endorsed by CD PROJEKT RED or Andrzej Sapkowski.
+""".format(
+              tag=tag,
+              version=version,
+              release_date=release_date,
+              entries=entries,
+              platform_rows="\n".join(rows),
+              compare=compare,
+          )
+          Path("release-notes.md").write_text(notes, encoding="utf-8")
+          PY
       - uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          body_path: release-notes.md
+          generate_release_notes: false
           files: release-assets/*
